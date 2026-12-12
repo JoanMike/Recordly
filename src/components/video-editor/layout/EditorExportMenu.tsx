@@ -1,4 +1,3 @@
-import { ExportErrorReportButton } from "@/components/feedback/ExportErrorReportButton";
 import { Export } from "@phosphor-icons/react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { Card } from "@heroui/react";
@@ -170,11 +169,13 @@ export function EditorExportMenu(props: Props) {
 						className="inline-flex h-9 min-w-[104px] items-center justify-center gap-2 px-4.5"
 					>
 						<Export className="h-4 w-4" />
-						<span className="text-sm font-semibold tracking-tight">Publish</span>
+						<span className="text-sm font-semibold tracking-tight">
+							{t("editor.actions.export", "Export")}
+						</span>
 					</Button>
 				</PopoverTrigger>
 				<PopoverContent
-					aria-label="Publish"
+					aria-label={t("editor.actions.export", "Export")}
 					align="end"
 					sideOffset={10}
 					className="w-[360px] max-h-none overflow-hidden p-0"
@@ -189,7 +190,9 @@ export function EditorExportMenu(props: Props) {
 					>
 						<div ref={contentRef}>
 							<div className="p-5 pb-3">
-								<h2 className="text-sm font-semibold">Publish</h2>
+								<h2 className="text-sm font-semibold">
+									{t("editor.actions.export", "Export")}
+								</h2>
 							</div>
 							<div>
 								{isExporting ? (
@@ -319,11 +322,6 @@ export function EditorExportMenu(props: Props) {
 											>
 												{t("editor.exportStatus.copyError", "Copy error")}
 											</Button>
-											<ExportErrorReportButton
-												key={exportError}
-												error={exportError}
-												format={exportFormat}
-											/>
 											{hasPendingExportSave ? (
 												<Button
 													type="button"

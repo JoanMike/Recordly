@@ -215,10 +215,20 @@ export function createTeleprompterWindow(): BrowserWindow {
 	});
 	win.setAlwaysOnTop(true, "screen-saver");
 	// Same rule as the HUD: when recordings should not contain the overlay, the
-	// teleprompter must stay out of them too.
-	win.setContentProtection(getHudOverlayCaptureProtectionEnabled());
+	// teleprompter must stay out of them too. Reassert on show because Windows
+	// can drop window display affinity across show transitions.
+	const applyTeleprompterProtection = () => {
+		if (!win.isDestroyed()) {
+			win.setContentProtection(getHudOverlayCaptureProtectionEnabled());
+		}
+	};
+	applyTeleprompterProtection();
+	win.on("show", applyTeleprompterProtection);
 	win.webContents.on("did-finish-load", () => {
-		if (!win.isDestroyed()) win.showInactive();
+		if (!win.isDestroyed()) {
+			applyTeleprompterProtection();
+			win.showInactive();
+		}
 	});
 	win.on("closed", () => {
 		if (teleprompterWindow === win) teleprompterWindow = null;
@@ -453,7 +463,9 @@ ipcMain.on("hud-overlay-set-ignore-mouse", (_event, ignore: boolean) => {
  * the window click-through everywhere else, polling the cursor because
  * forwarded mouse moves are not reliable on Windows.
  */
-let hudInteractiveBounds: { x: number; y: number; width: number; height: number } | null = null;
+type HudInteractiveRect = { x: number; y: number; width: number; height: number };
+
+let hudInteractiveBounds: HudInteractiveRect[] | null = null;
 let hudInteractiveBoundsReported = false;
 // While the bar is being dragged the pointer can outrun the bounds report for a
 // frame; the geometry test would flip the window to click-through and the drag
@@ -493,31 +505,54 @@ function pollHudInteractiveOnce(): boolean {
 		applyHudInteractiveState(true);
 		return true;
 	}
-	const bounds = hudInteractiveBounds;
-	if (!bounds) {
+	const rects = hudInteractiveBounds;
+	if (!rects || rects.length === 0) {
 		applyHudInteractiveState(true);
 		return true;
 	}
 	const point = screen.getCursorScreenPoint();
 	const content = win.getContentBounds();
-	const left = content.x + bounds.x;
-	const top = content.y + bounds.y;
-	const interactive =
-		point.x >= left &&
-		point.x <= left + bounds.width &&
-		point.y >= top &&
-		point.y <= top + bounds.height;
-	hudInteractiveNear =
-		point.x >= left - HUD_POLL_NEAR_MARGIN_PX &&
-		point.x <= left + bounds.width + HUD_POLL_NEAR_MARGIN_PX &&
-		point.y >= top - HUD_POLL_NEAR_MARGIN_PX &&
-		point.y <= top + bounds.height + HUD_POLL_NEAR_MARGIN_PX;
+	let interactive = false;
+	let near = false;
+	for (const bounds of rects) {
+		const left = content.x + bounds.x;
+		const top = content.y + bounds.y;
+		if (
+			point.x >= left &&
+			point.x <= left + bounds.width &&
+			point.y >= top &&
+			point.y <= top + bounds.height
+		) {
+			interactive = true;
+			near = true;
+			break;
+		}
+		if (
+			!near &&
+			point.x >= left - HUD_POLL_NEAR_MARGIN_PX &&
+			point.x <= left + bounds.width + HUD_POLL_NEAR_MARGIN_PX &&
+			point.y >= top - HUD_POLL_NEAR_MARGIN_PX &&
+			point.y <= top + bounds.height + HUD_POLL_NEAR_MARGIN_PX
+		) {
+			near = true;
+		}
+	}
+	hudInteractiveNear = near;
 	applyHudInteractiveState(interactive);
 	return true;
 }
 
+function syncHudInteractiveStateNow() {
+	hudInteractiveLastState = null;
+	if (pollHudInteractiveOnce()) {
+		ensureHudInteractivePolling();
+	}
+}
+
 function scheduleHudInteractivePoll() {
 	if (hudInteractivePollTimer) return;
+	const win = hudOverlayWindow;
+	if (!win || win.isDestroyed() || !win.isVisible()) return;
 	const delay =
 		hudInteractiveLastState === true || hudInteractiveNear ? HUD_POLL_ACTIVE_MS : HUD_POLL_IDLE_MS;
 	hudInteractivePollTimer = setTimeout(() => {
@@ -537,27 +572,58 @@ function stopHudInteractivePolling() {
 	hudInteractivePollTimer = null;
 }
 
+function normalizeHudInteractiveRects(
+	input: HudInteractiveRect | HudInteractiveRect[] | null | undefined,
+): HudInteractiveRect[] | null {
+	if (!input) return null;
+	const rawList = Array.isArray(input) ? input : [input];
+	const valid = rawList
+		.filter((b) => b && b.width > 0 && b.height > 0)
+		.map((b) => ({
+			x: Math.round(b.x),
+			y: Math.round(b.y),
+			width: Math.round(b.width),
+			height: Math.round(b.height),
+		}));
+	return valid.length > 0 ? valid : null;
+}
+
+function rectsEqual(a: HudInteractiveRect[] | null, b: HudInteractiveRect[] | null): boolean {
+	if (a === b) return true;
+	if (!a || !b || a.length !== b.length) return false;
+	for (let i = 0; i < a.length; i += 1) {
+		if (
+			a[i].x !== b[i].x ||
+			a[i].y !== b[i].y ||
+			a[i].width !== b[i].width ||
+			a[i].height !== b[i].height
+		) {
+			return false;
+		}
+	}
+	return true;
+}
+
 ipcMain.on("hud-overlay-set-dragging", (_event, dragging: boolean) => {
 	hudInteractiveDragActive = Boolean(dragging);
-	ensureHudInteractivePolling();
-	if (hudInteractiveDragActive) applyHudInteractiveState(true);
+	if (hudInteractiveDragActive) {
+		applyHudInteractiveState(true);
+		ensureHudInteractivePolling();
+	} else {
+		syncHudInteractiveStateNow();
+	}
 });
 
 ipcMain.on(
 	"hud-overlay-set-interactive-bounds",
-	(_event, bounds: { x: number; y: number; width: number; height: number } | null) => {
+	(_event, bounds: HudInteractiveRect | HudInteractiveRect[] | null) => {
 		hudInteractiveBoundsReported = true;
-		hudInteractiveBounds =
-			bounds && bounds.width > 0 && bounds.height > 0
-				? {
-						x: Math.round(bounds.x),
-						y: Math.round(bounds.y),
-						width: Math.round(bounds.width),
-						height: Math.round(bounds.height),
-					}
-				: null;
-		hudInteractiveLastState = null;
-		ensureHudInteractivePolling();
+		const nextRects = normalizeHudInteractiveRects(bounds);
+		if (rectsEqual(hudInteractiveBounds, nextRects) && hudInteractivePollTimer) {
+			return;
+		}
+		hudInteractiveBounds = nextRects;
+		syncHudInteractiveStateNow();
 	},
 );
 
@@ -775,7 +841,11 @@ export function createHudOverlayWindow(): BrowserWindow {
 			win.setIgnoreMouseEvents(false);
 			setTimeout(() => {
 				if (!win.isDestroyed()) {
-					setHudOverlayMousePassthrough(hudOverlayIgnoringMouse);
+					if (hudInteractiveBoundsReported) {
+						syncHudInteractiveStateNow();
+					} else {
+						setHudOverlayMousePassthrough(hudOverlayIgnoringMouse);
+					}
 				}
 			}, 50);
 		}
@@ -785,7 +855,13 @@ export function createHudOverlayWindow(): BrowserWindow {
 	win.on("show", () => {
 		if (!win.isDestroyed()) {
 			applyHudOverlayCaptureProtectionToWindow(win, hudOverlayHiddenFromCapture);
+			if (hudInteractiveBoundsReported) {
+				syncHudInteractiveStateNow();
+			}
 		}
+	});
+	win.on("hide", () => {
+		stopHudInteractivePolling();
 	});
 
 	if (isHudOverlayMousePassthroughSupported()) {
@@ -809,7 +885,11 @@ export function createHudOverlayWindow(): BrowserWindow {
 				win.setIgnoreMouseEvents(false);
 				setTimeout(() => {
 					if (!win.isDestroyed()) {
-						setHudOverlayMousePassthrough(hudOverlayIgnoringMouse);
+						if (hudInteractiveBoundsReported) {
+							syncHudInteractiveStateNow();
+						} else {
+							setHudOverlayMousePassthrough(hudOverlayIgnoringMouse);
+						}
 					}
 				}, 50);
 			}
@@ -859,15 +939,16 @@ export function createHudOverlayWindow(): BrowserWindow {
 		if (!windowsNativeCaptureActive) return;
 		void (async () => {
 			const result = (await handleHudRendererCrash(details.reason)) as
-				| { success?: boolean; videoPath?: string; message?: string }
+				| { success?: boolean; path?: string; videoPath?: string; message?: string }
 				| null;
-			if (result?.success && result.videoPath) {
+			const savedPath = result?.path ?? result?.videoPath;
+			if (result?.success && savedPath) {
 				void dialog.showMessageBox({
 					type: "info",
 					title: "Recording saved",
 					message:
 						"The recording window stopped unexpectedly. Your recording was saved before it closed.",
-					detail: result.videoPath,
+					detail: savedPath,
 					buttons: ["OK"],
 				});
 			}
@@ -966,7 +1047,11 @@ export function reassertHudOverlayMousePassthrough(): void {
 	hudOverlayMouseReassertTimer = setTimeout(() => {
 		hudOverlayMouseReassertTimer = null;
 		if (!hud.isDestroyed()) {
-			setHudOverlayMousePassthrough(hudOverlayIgnoringMouse);
+			if (hudInteractiveBoundsReported) {
+				syncHudInteractiveStateNow();
+			} else {
+				setHudOverlayMousePassthrough(hudOverlayIgnoringMouse);
+			}
 		}
 	}, 50);
 }

@@ -6,7 +6,7 @@ import { parseJsonWithByteOrderMark } from "../utils";
 export interface AutoStopSettings {
 	/** 0 disables the limit. */
 	autoStopMinutes: number;
-	/** Warn when the recordings drive has less than this many GB free. */
+	/** Warn when the recordings drive has less than this many GB free. 0 disables the warning. */
 	lowDiskWarnGb: number;
 }
 
@@ -19,11 +19,15 @@ export async function readAutoStopSettings(): Promise<AutoStopSettings> {
 		const parsed = parseJsonWithByteOrderMark<Partial<AutoStopSettings>>(content);
 		return {
 			autoStopMinutes:
-				typeof parsed.autoStopMinutes === "number" && parsed.autoStopMinutes > 0
+				typeof parsed.autoStopMinutes === "number" &&
+				Number.isFinite(parsed.autoStopMinutes) &&
+				parsed.autoStopMinutes > 0
 					? Math.round(parsed.autoStopMinutes)
 					: 0,
 			lowDiskWarnGb:
-				typeof parsed.lowDiskWarnGb === "number" && parsed.lowDiskWarnGb > 0
+				typeof parsed.lowDiskWarnGb === "number" &&
+				Number.isFinite(parsed.lowDiskWarnGb) &&
+				parsed.lowDiskWarnGb >= 0
 					? parsed.lowDiskWarnGb
 					: DEFAULT_SETTINGS.lowDiskWarnGb,
 		};
@@ -42,7 +46,18 @@ export async function getFreeDiskGb(targetDir: string): Promise<number | null> {
 }
 
 let watchTimer: NodeJS.Timeout | null = null;
+let watchGeneration = 0;
 let warnedThisRecording = false;
+let activeStartedAt = 0;
+let accumulatedActiveMs = 0;
+let watchPaused = false;
+
+function getRecordedElapsedMs(now = Date.now()): number {
+	if (watchPaused || activeStartedAt <= 0) {
+		return accumulatedActiveMs;
+	}
+	return accumulatedActiveMs + Math.max(0, now - activeStartedAt);
+}
 
 function notify(title: string, body: string) {
 	try {
@@ -52,7 +67,24 @@ function notify(title: string, body: string) {
 	}
 }
 
+export function pauseAutoStopWatch(): void {
+	if (!watchTimer || watchPaused) return;
+	accumulatedActiveMs = getRecordedElapsedMs();
+	activeStartedAt = 0;
+	watchPaused = true;
+}
+
+export function resumeAutoStopWatch(): void {
+	if (!watchTimer || !watchPaused) return;
+	activeStartedAt = Date.now();
+	watchPaused = false;
+}
+
 export async function stopAutoStopWatch(): Promise<void> {
+	watchGeneration += 1;
+	watchPaused = false;
+	activeStartedAt = 0;
+	accumulatedActiveMs = 0;
 	if (!watchTimer) return;
 	clearInterval(watchTimer);
 	watchTimer = null;
@@ -67,16 +99,29 @@ export async function startAutoStopWatch(options: {
 	onAutoStop: () => void;
 }): Promise<void> {
 	await stopAutoStopWatch();
+	const generation = watchGeneration;
 	const settings = await readAutoStopSettings();
+	if (generation !== watchGeneration) return;
 	if (settings.autoStopMinutes === 0 && settings.lowDiskWarnGb <= 0) return;
 
-	const startedAt = Date.now();
+	activeStartedAt = Date.now();
+	accumulatedActiveMs = 0;
+	watchPaused = false;
 	warnedThisRecording = false;
 
 	const checkDisk = async () => {
-		if (warnedThisRecording) return;
+		if (warnedThisRecording || settings.lowDiskWarnGb <= 0 || generation !== watchGeneration) {
+			return;
+		}
 		const freeGb = await getFreeDiskGb(options.recordingsDir);
-		if (freeGb === null || freeGb >= settings.lowDiskWarnGb) return;
+		if (
+			generation !== watchGeneration ||
+			warnedThisRecording ||
+			freeGb === null ||
+			freeGb >= settings.lowDiskWarnGb
+		) {
+			return;
+		}
 		warnedThisRecording = true;
 		notify(
 			"Low disk space",
@@ -85,11 +130,15 @@ export async function startAutoStopWatch(options: {
 	};
 
 	await checkDisk();
+	if (generation !== watchGeneration) return;
+
 	watchTimer = setInterval(() => {
+		if (generation !== watchGeneration) return;
 		void checkDisk();
 		if (
+			!watchPaused &&
 			settings.autoStopMinutes > 0 &&
-			Date.now() - startedAt >= settings.autoStopMinutes * 60_000
+			getRecordedElapsedMs() >= settings.autoStopMinutes * 60_000
 		) {
 			void stopAutoStopWatch();
 			notify(

@@ -49,16 +49,22 @@ export function useHudBarDrag({
 	// using the old rect, flipped the window to click-through mid-drag and the
 	// bar stopped after a few centimetres.
 	const reportHudBarBounds = useCallback(() => {
-		const bar = hudBarRef.current;
-		if (!bar) return;
-		const rect = bar.getBoundingClientRect();
-		window.electronAPI?.hudOverlaySetInteractiveBounds?.({
-			x: rect.left,
-			y: rect.top,
-			width: rect.width,
-			height: rect.height,
-		});
-	}, [hudBarRef]);
+		const rects: Array<{ x: number; y: number; width: number; height: number }> = [];
+		for (const el of [hudBarRef.current, recordingWebcamPreviewContainerRef.current]) {
+			if (!el) continue;
+			const rect = el.getBoundingClientRect();
+			if (rect.width > 0 && rect.height > 0) {
+				rects.push({
+					x: rect.left,
+					y: rect.top,
+					width: rect.width,
+					height: rect.height,
+				});
+			}
+		}
+		if (rects.length === 0) return;
+		window.electronAPI?.hudOverlaySetInteractiveBounds?.(rects);
+	}, [hudBarRef, recordingWebcamPreviewContainerRef]);
 
 	const keepHudBarInsideViewport = useCallback(() => {
 		if (isHudDraggingRef.current || !hudBarRef.current) {
@@ -102,7 +108,7 @@ export function useHudBarDrag({
 
 	const handleHudBarPointerDown = useCallback(
 		(event: PointerEvent<HTMLDivElement>) => {
-			if (event.button !== 0) {
+			if (event.button !== 0 || !hudBarRef.current) {
 				return;
 			}
 
@@ -112,9 +118,6 @@ export function useHudBarDrag({
 			setIsHudDragging(true);
 			window.electronAPI?.hudOverlaySetDragging?.(true);
 			window.electronAPI?.hudOverlaySetIgnoreMouse?.(false);
-			if (!hudBarRef.current) {
-				return;
-			}
 			const hudRect = hudBarRef.current.getBoundingClientRect();
 			hudDragStartRef.current = {
 				pointerId: event.pointerId,
@@ -250,19 +253,22 @@ export function useHudBarDrag({
 	);
 
 	useEffect(() => {
-		// A cancelled pointer (OS gesture, lost capture) must release the drag lock
-		// in the main process or the HUD would stay interactive over the whole
-		// work area.
+		// A cancelled pointer or lost focus (OS gesture, Alt+Tab, lost capture)
+		// must release the drag lock in the main process or the HUD would stay
+		// interactive over the whole work area.
 		const clearDragLock = () => {
 			if (!isHudDraggingRef.current) return;
 			isHudDraggingRef.current = false;
+			setIsHudDragging(false);
 			hudDragStartRef.current = null;
 			hudDragPendingPointerRef.current = null;
 			window.electronAPI?.hudOverlaySetDragging?.(false);
 		};
 		window.addEventListener("pointercancel", clearDragLock);
+		window.addEventListener("blur", clearDragLock);
 		return () => {
 			window.removeEventListener("pointercancel", clearDragLock);
+			window.removeEventListener("blur", clearDragLock);
 			window.electronAPI?.hudOverlaySetDragging?.(false);
 			if (hudDragMoveRafRef.current !== null) {
 				cancelAnimationFrame(hudDragMoveRafRef.current);

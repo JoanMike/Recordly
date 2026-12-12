@@ -191,7 +191,10 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.send("hud-overlay-set-dragging", dragging);
 	},
 	hudOverlaySetInteractiveBounds: (
-		bounds: { x: number; y: number; width: number; height: number } | null,
+		bounds:
+			| { x: number; y: number; width: number; height: number }
+			| Array<{ x: number; y: number; width: number; height: number }>
+			| null,
 	) => {
 		ipcRenderer.send("hud-overlay-set-interactive-bounds", bounds);
 	},
@@ -1033,44 +1036,11 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getLinuxWindowSystem: () => {
 		return ipcRenderer.invoke("get-linux-window-system");
 	},
-	ackAuthCallbackUrl: (url: string) => ipcRenderer.invoke("auth:ack-callback", url),
-	getPendingAuthCallbackUrl: () => ipcRenderer.invoke("auth:get-pending-callback"),
-	onAuthCallbackUrl: (callback: (url: string) => void) => {
-		const listener = (_event: Electron.IpcRendererEvent, url: string) => callback(url);
-		ipcRenderer.on("auth:callback", listener);
-		return () => ipcRenderer.removeListener("auth:callback", listener);
-	},
 	revealInFolder: (filePath: string) => {
 		return ipcRenderer.invoke("reveal-in-folder", filePath);
 	},
-	cloudShareUpload: (input: {
-		filePath: string;
-		endpoint: string;
-		token?: string;
-		title?: string;
-		notes?: string;
-		uploadId?: string;
-	}) => ipcRenderer.invoke("cloud-share-upload", input),
-	cloudShareManage: (input: {
-		endpoint: string;
-		token: string;
-		action: "list" | "delete";
-		shareCode?: string;
-	}) => ipcRenderer.invoke("cloud-share-manage", input),
-	cloudShareCancel: (uploadId: string) => ipcRenderer.invoke("cloud-share-cancel", uploadId),
-	onCloudShareProgress: (
-		callback: (progress: {
-			uploadId: string;
-			uploadedBytes: number;
-			totalBytes: number;
-		}) => void,
-	) => {
-		const listener = (
-			_event: Electron.IpcRendererEvent,
-			progress: { uploadId: string; uploadedBytes: number; totalBytes: number },
-		) => callback(progress);
-		ipcRenderer.on("cloud-share-progress", listener);
-		return () => ipcRenderer.removeListener("cloud-share-progress", listener);
+	getPreviewProxy: (videoPath: string) => {
+		return ipcRenderer.invoke("get-preview-proxy", videoPath);
 	},
 	openRecordingsFolder: () => {
 		return ipcRenderer.invoke("open-recordings-folder");
@@ -1166,6 +1136,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		systemAudioEnabled?: boolean;
 		webcamEnabled?: boolean;
 		webcamDeviceId?: string;
+		captureFps?: 30 | 60;
+		previewProxyEnabled?: boolean;
 		autoStopMinutes?: number;
 		lowDiskWarnGb?: number;
 	}) => ipcRenderer.invoke("set-recording-preferences", prefs),

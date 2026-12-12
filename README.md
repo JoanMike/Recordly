@@ -93,7 +93,7 @@ Notas de Windows:
 
 - **Sin nube ni cuentas**: no hay publicación por enlace ni biblioteca compartida.
 - **Sin firma de código**: SmartScreen avisará la primera vez.
-- **4K**: el preview no usa proxies; en grabaciones 4K/60 el editor puede ir a tirones.
+- **4K**: el editor genera en caché un proxy 1080p para grabaciones >1080p (la exportación siempre usa el original); la primera apertura de un video 4K largo tarda unos segundos mientras se genera el proxy.
 - **Audio**: la normalización de volumen, el antirruido y el *ducking* todavía no están implementados.
 - **Export**: no se puede reanudar si cierras la app a mitad.
 

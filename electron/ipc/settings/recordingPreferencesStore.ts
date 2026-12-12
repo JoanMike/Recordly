@@ -7,9 +7,13 @@ export interface RecordingPreferencesPatch {
 	systemAudioEnabled?: boolean;
 	webcamEnabled?: boolean;
 	webcamDeviceId?: string;
+	/** Native screen capture frame rate (30 or 60). */
+	captureFps?: 30 | 60;
+	/** Generate lightweight 1080p preview proxies for >1080p (4K) recordings in the editor. */
+	previewProxyEnabled?: boolean;
 	/** 0 disables the limit. */
 	autoStopMinutes?: number;
-	/** Warn when the recordings drive has less than this many GB free. */
+	/** Warn when the recordings drive has less than this many GB free. 0 disables the warning. */
 	lowDiskWarnGb?: number;
 }
 

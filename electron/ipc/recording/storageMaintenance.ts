@@ -1,8 +1,11 @@
 import fs from "node:fs/promises";
 import path from "node:path";
+import { shell } from "electron";
 import { getRecordingsDir } from "../utils";
 
 const RECORDING_EXTENSIONS = /\.(mp4|mov|webm|mkv|m4v)$/i;
+const WEBCAM_FILE_PATTERN = /[.-]webcam[.-]/i;
+const WEBCAM_SUFFIXES = ["-webcam.mp4", "-webcam.webm", "-webcam.mov"];
 const SIDECAR_SUFFIXES = [
 	".system.wav",
 	".system.wav.json",
@@ -26,6 +29,18 @@ async function statSafe(filePath: string) {
 	}
 }
 
+async function trashOrRemoveFile(filePath: string): Promise<void> {
+	if (typeof shell?.trashItem === "function") {
+		try {
+			await shell.trashItem(filePath);
+			return;
+		} catch {
+			// Fall back to permanent removal if OS trash is unavailable for this volume.
+		}
+	}
+	await fs.rm(filePath, { force: true });
+}
+
 export async function getRecordingsStorageUsage(): Promise<RecordingsStorageUsage> {
 	const directory = await getRecordingsDir();
 	let entries;
@@ -41,7 +56,7 @@ export async function getRecordingsStorageUsage(): Promise<RecordingsStorageUsag
 		const stat = await statSafe(path.join(directory, entry.name));
 		if (!stat) continue;
 		bytes += stat.size;
-		if (RECORDING_EXTENSIONS.test(entry.name) && !/[.-]webcam[.-]/i.test(entry.name)) {
+		if (RECORDING_EXTENSIONS.test(entry.name) && !WEBCAM_FILE_PATTERN.test(entry.name)) {
 			recordings += 1;
 		}
 	}
@@ -49,9 +64,9 @@ export async function getRecordingsStorageUsage(): Promise<RecordingsStorageUsag
 }
 
 /**
- * Deletes whole recording bundles (video + its sidecars) older than the given
- * number of days. Files touched in the last hour are skipped so a recording
- * that is still being finalized never disappears.
+ * Moves whole recording bundles (video + its webcam + sidecars) older than the
+ * given number of days to the OS Recycle Bin / Trash. Files touched in the last
+ * hour are skipped so a recording that is still being finalized never disappears.
  */
 export async function purgeRecordingsOlderThan(days: number): Promise<{
 	removed: number;
@@ -74,25 +89,37 @@ export async function purgeRecordingsOlderThan(days: number): Promise<{
 	let removed = 0;
 	let freedBytes = 0;
 	for (const entry of entries) {
-		if (!entry.isFile() || !RECORDING_EXTENSIONS.test(entry.name)) continue;
+		if (
+			!entry.isFile() ||
+			!RECORDING_EXTENSIONS.test(entry.name) ||
+			WEBCAM_FILE_PATTERN.test(entry.name)
+		) {
+			continue;
+		}
 		const videoPath = path.join(directory, entry.name);
 		const stat = await statSafe(videoPath);
 		if (!stat || stat.mtimeMs > cutoff || stat.mtimeMs > guard) continue;
 
 		const base = videoPath.slice(0, -path.extname(videoPath).length);
-		const bundle = [videoPath, ...SIDECAR_SUFFIXES.map((suffix) => `${base}${suffix}`)];
-		const webcam = `${base}-webcam.mp4`;
-		bundle.push(webcam);
+		const bundle = [
+			videoPath,
+			...SIDECAR_SUFFIXES.map((suffix) => `${base}${suffix}`),
+			...WEBCAM_SUFFIXES.map((suffix) => `${base}${suffix}`),
+		];
 
 		try {
+			let removedAny = false;
 			for (const file of bundle) {
 				const fileStat = await statSafe(file);
 				if (!fileStat) continue;
 				if (fileStat.mtimeMs > guard) continue;
-				await fs.rm(file, { force: true });
+				await trashOrRemoveFile(file);
 				freedBytes += fileStat.size;
+				removedAny = true;
 			}
-			removed += 1;
+			if (removedAny) {
+				removed += 1;
+			}
 		} catch {
 			// A locked file just stays for the next purge.
 		}

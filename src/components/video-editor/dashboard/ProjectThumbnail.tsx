@@ -30,6 +30,7 @@ export function ProjectThumbnail({
 			window.matchMedia("(prefers-reduced-motion: reduce)").matches
 		)
 			return;
+		void revision;
 		let active = true;
 		const timer = window.setTimeout(() => {
 			void window.electronAPI

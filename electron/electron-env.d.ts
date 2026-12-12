@@ -221,7 +221,10 @@ interface Window {
 		hudOverlaySetIgnoreMouse: (ignore: boolean) => void;
 		hudOverlaySetDragging: (dragging: boolean) => void;
 		hudOverlaySetInteractiveBounds: (
-			bounds: { x: number; y: number; width: number; height: number } | null,
+			bounds:
+				| { x: number; y: number; width: number; height: number }
+				| Array<{ x: number; y: number; width: number; height: number }>
+				| null,
 		) => void;
 		hudOverlaySetSourceSelectionActive: (active: boolean) => void;
 		hudOverlayDrag: (phase: "start" | "move" | "end", screenX: number, screenY: number) => void;
@@ -958,51 +961,15 @@ interface Window {
 		isWindowFullscreen: () => Promise<boolean>;
 		onWindowFullscreenChanged: (callback: (isFullscreen: boolean) => void) => () => void;
 		getLinuxWindowSystem: () => Promise<"wayland" | "x11" | null>;
-		ackAuthCallbackUrl: (url: string) => Promise<void>;
-		getPendingAuthCallbackUrl: () => Promise<string | null>;
-		onAuthCallbackUrl: (callback: (url: string) => void) => () => void;
 		revealInFolder: (
 			filePath: string,
 		) => Promise<{ success: boolean; error?: string; message?: string }>;
-		cloudShareUpload: (input: {
-			filePath: string;
-			endpoint: string;
-			token?: string;
-			title?: string;
-			notes?: string;
-			uploadId?: string;
-		}) => Promise<{
+		getPreviewProxy: (videoPath: string) => Promise<{
 			success: boolean;
-			uploadId?: string;
-			shareUrl?: string;
-			canceled?: boolean;
+			proxyPath?: string | null;
+			reason?: string;
 			error?: string;
 		}>;
-		cloudShareManage: (input: {
-			endpoint: string;
-			token: string;
-			action: "list" | "delete";
-			shareCode?: string;
-		}) => Promise<{
-			success: boolean;
-			error?: string;
-			videos?: Array<{
-				code: string;
-				createdAt?: string;
-				title: string;
-				size: number;
-				ready: boolean;
-				url: string;
-			}>;
-		}>;
-		cloudShareCancel: (uploadId: string) => Promise<{ success: boolean }>;
-		onCloudShareProgress: (
-			callback: (progress: {
-				uploadId: string;
-				uploadedBytes: number;
-				totalBytes: number;
-			}) => void,
-		) => () => void;
 		openRecordingsFolder: () => Promise<{ success: boolean; error?: string; message?: string }>;
 		getRecordingsDirectory: () => Promise<{
 			success: boolean;
@@ -1090,6 +1057,8 @@ interface Window {
 			systemAudioEnabled: boolean;
 			webcamEnabled: boolean;
 			webcamDeviceId?: string;
+			captureFps?: 30 | 60;
+			previewProxyEnabled?: boolean;
 			autoStopMinutes?: number;
 			lowDiskWarnGb?: number;
 		}>;
@@ -1103,6 +1072,8 @@ interface Window {
 			systemAudioEnabled?: boolean;
 			webcamEnabled?: boolean;
 			webcamDeviceId?: string;
+			captureFps?: 30 | 60;
+			previewProxyEnabled?: boolean;
 			autoStopMinutes?: number;
 			lowDiskWarnGb?: number;
 		}) => Promise<{ success: boolean; error?: string }>;

@@ -256,7 +256,9 @@ const TimelineEditor = forwardRef<TimelineEditorHandle, TimelineEditorProps>(
 			const zoomBy = (factor: number) => {
 				setRange((previous) => {
 					const span = Math.max(1, previous.end - previous.start);
-					const nextSpan = Math.min(totalMs || span, Math.max(1, span * factor));
+					const maxSpan = totalMs || span;
+					const minSpan = Math.min(maxSpan, 500);
+					const nextSpan = Math.min(maxSpan, Math.max(minSpan, span * factor));
 					const anchor = Math.min(
 						Math.max(currentTimeMs, previous.start),
 						previous.end,

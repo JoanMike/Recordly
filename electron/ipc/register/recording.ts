@@ -17,10 +17,11 @@ import { showCursor } from "../../cursorHider";
 import {
 	beginHudCaptureProtection,
 	getHudOverlayCaptureProtectionEnabled,
+	getHudOverlayWindow,
 	hideAreaRecordingBorder,
 	showAreaRecordingBorder,
 } from "../../windows";
-import { ALLOW_RECORDLY_WINDOW_CAPTURE } from "../constants";
+import { ALLOW_RECORDLY_WINDOW_CAPTURE, RECORDINGS_SETTINGS_FILE } from "../constants";
 import { startWindowBoundsCapture, stopWindowBoundsCapture } from "../cursor/bounds";
 import { startInteractionCapture, stopInteractionCapture } from "../cursor/interaction";
 import { startNativeCursorMonitor, stopNativeCursorMonitor } from "../cursor/monitor";
@@ -38,7 +39,12 @@ import {
 	writeCursorTelemetry,
 } from "../cursor/telemetry";
 import { registerHudCrashStopHandler } from "../../hudCrashGuard";
-import { startAutoStopWatch, stopAutoStopWatch } from "../recording/autoStop";
+import {
+	pauseAutoStopWatch,
+	resumeAutoStopWatch,
+	startAutoStopWatch,
+	stopAutoStopWatch,
+} from "../recording/autoStop";
 import { getFfmpegBinaryPath } from "../ffmpeg/binary";
 import { getMonitorHandles } from "../monitorResolver";
 import {
@@ -404,6 +410,16 @@ async function resolveExistingPath(...candidates: Array<string | null | undefine
 	return null;
 }
 
+async function readPreferredCaptureFps(): Promise<30 | 60> {
+	try {
+		const content = await fs.readFile(RECORDINGS_SETTINGS_FILE, "utf-8");
+		const parsed = parseJsonWithByteOrderMark<{ captureFps?: unknown }>(content);
+		return parsed.captureFps === 30 ? 30 : 60;
+	} catch {
+		return 60;
+	}
+}
+
 // Set inside registerRecordingHandlers; exposed to the HUD crash guard so a
 // renderer crash can still finalize the capture (#1145).
 let stopNativeScreenRecordingHandler: (() => Promise<unknown>) | null = null;
@@ -478,9 +494,10 @@ export function registerRecordingHandlers(
 						captureTarget.kind === "display" ? captureTarget.bounds : null;
 					setWindowsOrphanedMicAudioPath(null);
 
+					const captureFps = await readPreferredCaptureFps();
 					const config: Record<string, unknown> = {
 						outputPath: tempVideoPath,
-						fps: 60,
+						fps: captureFps,
 					};
 
 					if (captureTarget.kind === "invalid-window") {
@@ -608,6 +625,18 @@ export function registerRecordingHandlers(
 					void startAutoStopWatch({
 						recordingsDir,
 						onAutoStop: () => {
+							const hud = getHudOverlayWindow();
+							if (hud && !hud.isDestroyed()) {
+								// Let the HUD renderer run the full stop lifecycle (webcam, browser mic, editor transition).
+								hud.webContents.send("stop-recording-from-tray");
+								const fallbackTimer = setTimeout(() => {
+									if (windowsNativeCaptureActive) {
+										void stopNativeScreenRecordingHandler?.();
+									}
+								}, 5000);
+								fallbackTimer.unref?.();
+								return;
+							}
 							void stopNativeScreenRecordingHandler?.();
 						},
 					});
@@ -1357,6 +1386,7 @@ export function registerRecordingHandlers(
 			try {
 				windowsCaptureProcess.stdin.write("pause\n");
 				setWindowsCapturePaused(true);
+				pauseAutoStopWatch();
 				return { success: true };
 			} catch (error) {
 				return {
@@ -1413,6 +1443,7 @@ export function registerRecordingHandlers(
 			try {
 				windowsCaptureProcess.stdin.write("resume\n");
 				setWindowsCapturePaused(false);
+				resumeAutoStopWatch();
 				return { success: true };
 			} catch (error) {
 				return {

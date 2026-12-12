@@ -13,6 +13,7 @@ import { readTeleprompterSettings, writeTeleprompterSettings } from "../../telep
 import {
 	applyGlobalShortcuts,
 	readGlobalShortcutSettings,
+	resolveNextGlobalShortcutSettings,
 	writeGlobalShortcutSettings,
 	type GlobalShortcutSettings,
 } from "../../globalShortcuts";
@@ -20,6 +21,7 @@ import {
 	getRecordingsStorageUsage,
 	purgeRecordingsOlderThan,
 } from "../recording/storageMaintenance";
+import { getOrCreatePreviewProxy } from "../recording/previewProxy";
 import {
 	countdownInProgress,
 	countdownRemaining,
@@ -157,6 +159,8 @@ export function registerSettingsHandlers() {
 				webcamEnabled: parsed.webcamEnabled === true,
 				webcamDeviceId:
 					typeof parsed.webcamDeviceId === "string" ? parsed.webcamDeviceId : undefined,
+				captureFps: parsed.captureFps === 30 ? 30 : 60,
+				previewProxyEnabled: parsed.previewProxyEnabled !== false,
 				autoStopMinutes:
 					typeof parsed.autoStopMinutes === "number" ? parsed.autoStopMinutes : 0,
 				lowDiskWarnGb:
@@ -170,6 +174,8 @@ export function registerSettingsHandlers() {
 				systemAudioEnabled: false,
 				webcamEnabled: false,
 				webcamDeviceId: undefined,
+				captureFps: 60,
+				previewProxyEnabled: true,
 				autoStopMinutes: 0,
 				lowDiskWarnGb: 2,
 			};
@@ -211,8 +217,16 @@ export function registerSettingsHandlers() {
 
 	ipcMain.handle("set-global-shortcuts", async (_, patch: Partial<GlobalShortcutSettings>) => {
 		try {
-			const settings = await writeGlobalShortcutSettings(patch);
+			const { settings, invalid } = await resolveNextGlobalShortcutSettings(patch);
+			if (invalid.length > 0) {
+				return {
+					success: false,
+					settings: await readGlobalShortcutSettings(),
+					error: `Invalid shortcut combination: ${invalid.join(", ")}`,
+				};
+			}
 			const failed = applyGlobalShortcuts(settings);
+			await writeGlobalShortcutSettings(settings);
 			return { success: true, settings, failed };
 		} catch (error) {
 			return { success: false, error: String(error) };
@@ -232,6 +246,14 @@ export function registerSettingsHandlers() {
 			return { success: true, ...(await purgeRecordingsOlderThan(days)) };
 		} catch (error) {
 			return { success: false, error: String(error) };
+		}
+	});
+
+	ipcMain.handle("get-preview-proxy", async (_, videoPath: string) => {
+		try {
+			return await getOrCreatePreviewProxy(videoPath);
+		} catch (error) {
+			return { success: false, proxyPath: null, error: String(error) };
 		}
 	});
 

@@ -38,16 +38,24 @@ export async function readTeleprompterSettings(): Promise<TeleprompterSettings> 
 	}
 }
 
+let writeQueue: Promise<void> = Promise.resolve();
+
 export async function writeTeleprompterSettings(
 	patch: Partial<TeleprompterSettings>,
 ): Promise<TeleprompterSettings> {
-	const current = await readTeleprompterSettings();
-	const next: TeleprompterSettings = {
-		text: typeof patch.text === "string" ? patch.text : current.text,
-		speed: clampNumber(patch.speed, 10, 300, current.speed),
-		fontSize: clampNumber(patch.fontSize, 16, 120, current.fontSize),
-	};
-	await fs.mkdir(path.dirname(SETTINGS_FILE), { recursive: true });
-	await fs.writeFile(SETTINGS_FILE, JSON.stringify(next, null, 2), "utf-8");
-	return next;
+	let result: TeleprompterSettings = { ...DEFAULT_TELEPROMPTER_SETTINGS };
+	const operation = writeQueue.then(async () => {
+		const current = await readTeleprompterSettings();
+		const next: TeleprompterSettings = {
+			text: typeof patch.text === "string" ? patch.text : current.text,
+			speed: clampNumber(patch.speed, 10, 300, current.speed),
+			fontSize: clampNumber(patch.fontSize, 16, 120, current.fontSize),
+		};
+		await fs.mkdir(path.dirname(SETTINGS_FILE), { recursive: true });
+		await fs.writeFile(SETTINGS_FILE, JSON.stringify(next, null, 2), "utf-8");
+		result = next;
+	});
+	writeQueue = operation.catch(() => undefined);
+	await operation;
+	return result;
 }

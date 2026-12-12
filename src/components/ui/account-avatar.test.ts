@@ -1,11 +1,10 @@
 import { expect, it } from "vitest";
-import type { User } from "@supabase/supabase-js";
-import { getAccountProfile } from "./account-avatar";
+import { type AccountProfileUser, getAccountProfile } from "./account-avatar";
 it("uses OAuth profile photos and falls back to name or email initials", () => {
-	const user = {
+	const user: AccountProfileUser = {
 		email: "alex@example.com",
 		user_metadata: { full_name: "Alex Smith", avatar_url: "https://example.com/photo.jpg" },
-	} as User;
+	};
 	expect(getAccountProfile(user)).toEqual({
 		name: "Alex Smith",
 		initials: "AS",

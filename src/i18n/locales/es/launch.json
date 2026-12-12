@@ -92,5 +92,23 @@
 		"updateNow": "Actualizar ahora",
 		"restartToUpdate": "Reiniciar para actualizar",
 		"tryAgain": "Intentar de nuevo"
+	},
+	"teleprompter": {
+		"title": "Teleprompter",
+		"backToTop": "Volver al inicio",
+		"slower": "Más lento",
+		"faster": "Más rápido",
+		"smallerText": "Texto más pequeño",
+		"largerText": "Texto más grande",
+		"startReading": "Empezar a leer",
+		"editScript": "Editar el texto",
+		"done": "Listo",
+		"edit": "Editar",
+		"close": "Cerrar el teleprompter",
+		"placeholder": "Pega aquí el guion. Pulsa «Listo» para empezar a leer.",
+		"pause": "Pausar",
+		"scroll": "Desplazar",
+		"hint": "Espacio para desplazar · Esc para cerrar",
+		"loading": "Cargando"
 	}
 }

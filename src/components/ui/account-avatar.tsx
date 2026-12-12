@@ -1,9 +1,18 @@
 import { Avatar } from "@heroui/react";
 import { createContext, useContext } from "react";
-import type { User } from "@supabase/supabase-js";
 
-export const AccountProfileContext = createContext<User | null>(null);
-export function getAccountProfile(user: User | null, fallback?: string) {
+export interface AccountProfileUser {
+	email?: string | null;
+	user_metadata?: {
+		full_name?: unknown;
+		name?: unknown;
+		avatar_url?: unknown;
+		picture?: unknown;
+	};
+}
+
+export const AccountProfileContext = createContext<AccountProfileUser | null>(null);
+export function getAccountProfile(user: AccountProfileUser | null, fallback?: string) {
 	const metadata = user?.user_metadata;
 	const name = [metadata?.full_name, metadata?.name, user?.email, fallback, "Local profile"].find(
 		(value) => typeof value === "string" && value.trim(),
@@ -17,7 +26,7 @@ export function getAccountProfile(user: User | null, fallback?: string) {
 		.join("")
 		.toUpperCase();
 	const picture = [metadata?.avatar_url, metadata?.picture].find(
-		(value) => typeof value === "string" && /^https?:\/\//.test(value),
+		(value): value is string => typeof value === "string" && /^https?:\/\//.test(value),
 	);
 	return { name, initials, picture };
 }
@@ -28,7 +37,7 @@ export function AccountAvatar({
 }: {
 	label?: string;
 	className?: string;
-	user?: User | null;
+	user?: AccountProfileUser | null;
 }) {
 	const context = useContext(AccountProfileContext);
 	const profile = getAccountProfile(user === undefined ? context : user, label);

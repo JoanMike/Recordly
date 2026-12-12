@@ -92,5 +92,23 @@
 		"updateNow": "立即更新",
 		"restartToUpdate": "重新啟動以更新",
 		"tryAgain": "重試"
+	},
+	"teleprompter": {
+		"title": "Teleprompter",
+		"backToTop": "Back to top",
+		"slower": "Slower",
+		"faster": "Faster",
+		"smallerText": "Smaller text",
+		"largerText": "Larger text",
+		"startReading": "Start reading",
+		"editScript": "Edit script",
+		"done": "Done",
+		"edit": "Edit",
+		"close": "Close teleprompter",
+		"placeholder": "Paste your script here. Click Done to start reading.",
+		"pause": "Pause",
+		"scroll": "Scroll",
+		"hint": "Space to scroll · Esc to close",
+		"loading": "Loading"
 	}
 }

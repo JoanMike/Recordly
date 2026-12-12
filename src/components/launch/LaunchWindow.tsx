@@ -125,11 +125,12 @@ function LaunchWindowContent() {
 				return;
 			}
 			if (action === "pause-resume") {
+				if (!recording) return;
 				if (paused) resumeRecording();
 				else pauseRecording();
 			}
 		});
-	}, [paused, pauseRecording, resumeRecording, toggleRecording]);
+	}, [paused, pauseRecording, recording, resumeRecording, toggleRecording]);
 
 	const {
 		showFloatingWebcamPreview,
@@ -180,8 +181,9 @@ function LaunchWindowContent() {
 		recordingWebcamPreviewContainerRef,
 	});
 
-	// The HUD window spans the whole work area. Report the visible bar so the main
-	// process can keep everything else click-through while recording (#657).
+	// The HUD window spans the whole work area. Report the visible bar and
+	// floating webcam preview so the main process keeps everything else
+	// click-through while recording (#657).
 	useEffect(() => {
 		const api = window.electronAPI;
 		if (!api?.hudOverlaySetInteractiveBounds) return;
@@ -189,28 +191,50 @@ function LaunchWindowContent() {
 			api.hudOverlaySetInteractiveBounds(null);
 			return;
 		}
+		void showRecordingWebcamPreview;
+		void webcamPreviewOffset;
+		void webcamPreviewSize;
+		const webcamEl = recordingWebcamPreviewContainerRef.current;
 		const report = () => {
-			const bar = hudBarRef.current;
-			if (!bar) return;
-			const rect = bar.getBoundingClientRect();
-			api.hudOverlaySetInteractiveBounds({
-				x: rect.left,
-				y: rect.top,
-				width: rect.width,
-				height: rect.height,
-			});
+			if (document.hidden) return;
+			const rects: Array<{ x: number; y: number; width: number; height: number }> = [];
+			for (const el of [hudBarRef.current, recordingWebcamPreviewContainerRef.current]) {
+				if (!el) continue;
+				const rect = el.getBoundingClientRect();
+				if (rect.width > 0 && rect.height > 0) {
+					rects.push({
+						x: rect.left,
+						y: rect.top,
+						width: rect.width,
+						height: rect.height,
+					});
+				}
+			}
+			if (rects.length === 0) return;
+			api.hudOverlaySetInteractiveBounds(rects);
 		};
 		report();
 		const observer = new ResizeObserver(report);
 		if (hudBarRef.current) observer.observe(hudBarRef.current);
+		if (webcamEl) {
+			observer.observe(webcamEl);
+		}
 		window.addEventListener("resize", report);
+		document.addEventListener("visibilitychange", report);
 		const interval = window.setInterval(report, 500);
 		return () => {
 			observer.disconnect();
 			window.removeEventListener("resize", report);
+			document.removeEventListener("visibilitychange", report);
 			window.clearInterval(interval);
 		};
-	}, [openId]);
+	}, [
+		openId,
+		recordingWebcamPreviewContainerRef,
+		showRecordingWebcamPreview,
+		webcamPreviewOffset,
+		webcamPreviewSize,
+	]);
 
 	const { handleHudMouseEnter, handleHudMouseLeave, beginInteractiveHudAction } =
 		useLaunchHudInteractionState({

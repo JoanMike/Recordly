@@ -1,7 +1,5 @@
 import { ipcMain } from "electron";
 
-const DEFAULT_ANNOUNCEMENT_FEED_URL =
-	"https://raw.githubusercontent.com/webadderallorg/Recordly/main/announcements.json";
 const ANNOUNCEMENT_FETCH_TIMEOUT_MS = 5_000;
 const ANNOUNCEMENT_CACHE_TTL_MS = 6 * 60 * 60 * 1_000;
 const MAX_ANNOUNCEMENT_FEED_BYTES = 1_000_000;
@@ -12,14 +10,15 @@ let hasCachedResult = false;
 let pendingFetch: Promise<unknown> | null = null;
 
 function getAnnouncementFeedUrl(): string | null {
+	// Local-only fork: never contact external announcement feeds unless the user
+	// explicitly opts in via RECORDLY_ANNOUNCEMENTS_URL.
 	const configuredUrl = process.env.RECORDLY_ANNOUNCEMENTS_URL?.trim();
-	if (configuredUrl?.toLowerCase() === "off") {
+	if (!configuredUrl || configuredUrl.toLowerCase() === "off") {
 		return null;
 	}
 
-	const candidate = configuredUrl || DEFAULT_ANNOUNCEMENT_FEED_URL;
 	try {
-		const parsed = new URL(candidate);
+		const parsed = new URL(configuredUrl);
 		return parsed.protocol === "https:" && !parsed.username && !parsed.password
 			? parsed.href
 			: null;
