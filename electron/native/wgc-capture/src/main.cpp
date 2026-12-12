@@ -454,7 +454,9 @@ int wmain(int argc, wchar_t* argv[]) {
     // instead of up to 20ms later on every pause (which accumulated as A/V
     // drift across pause cycles).
     bool audioPaused = false;
+    uint64_t lastHandledGeneration = 0;
     while (!g_stopRequested && !session.hasFatalError()) {
+        const uint64_t currentGeneration = g_pauseStateGeneration.load();
         const bool pauseRequested = g_pauseRequested.load();
         if (pauseRequested != audioPaused) {
             const int64_t pauseTimestampHns = g_pauseTransitionTimestampHns.load();
@@ -467,11 +469,11 @@ int wmain(int argc, wchar_t* argv[]) {
             }
             audioPaused = pauseRequested;
         }
+        lastHandledGeneration = currentGeneration;
 
         std::unique_lock<std::mutex> lock(g_stopMutex);
-        const uint64_t observedGeneration = g_pauseStateGeneration.load();
-        g_stopCv.wait_for(lock, std::chrono::milliseconds(250), [observedGeneration] {
-            return g_stopRequested.load() || g_pauseStateGeneration.load() != observedGeneration;
+        g_stopCv.wait_for(lock, std::chrono::milliseconds(250), [lastHandledGeneration] {
+            return g_stopRequested.load() || g_pauseStateGeneration.load() != lastHandledGeneration;
         });
     }
 

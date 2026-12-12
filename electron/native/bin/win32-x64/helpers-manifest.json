@@ -5,10 +5,10 @@
 	"helpers": {
 		"wgc-capture": {
 			"binaryName": "wgc-capture.exe",
-			"binarySha256": "2a886c68351af70b1dc92347bf0b36754165da105cc3b3840737b70c5e027002",
+			"binarySha256": "75e998251923282526f2094313b3b4932ea380e359d1f2cdc5c0e590a950bba8",
 			"sourceDir": "electron/native/wgc-capture",
-			"sourceFingerprint": "dc75eaabc2ef52e9eddf509a354a62d0e40f3a2248081bb45df59847c93c5e57",
-			"updatedAt": "2026-10-28T06:27:20.810Z"
+			"sourceFingerprint": "14bd266a0fa74e716bfec7fd42a53ab25dfe2803bf73bf9ecf3f2402f85f3a75",
+			"updatedAt": "2026-12-12T17:45:37.347Z"
 		},
 		"cursor-monitor": {
 			"binaryName": "cursor-monitor.exe",

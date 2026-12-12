@@ -110,5 +110,5 @@ try {
 		}
 	}
 } finally {
-	await app.close().catch(() => {});
+	await app.close().catch(() => undefined);
 }
