@@ -1,44 +1,39 @@
 import { Separator } from "@heroui/react";
-import {
-	House,
-	FilmStrip,
-	ArrowClockwise as Redo2,
-	ArrowCounterClockwise as Undo2,
-} from "@/components/ui/icons";
-import type { CSSProperties, FormEvent, RefObject } from "react";
+import { type FormEvent, type RefObject, useId, useLayoutEffect, useRef } from "react";
+import { useFocusRing } from "react-aria";
 import { Button } from "@/components/ui/button";
-import { IconTooltip } from "@/components/ui/icon-tooltip";
+import { House, ArrowCounterClockwise as Undo2 } from "@/components/ui/icons";
+import { SlidingHighlight } from "@/components/ui/sliding-highlight";
 import type { useI18n } from "@/contexts/I18nContext";
+import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import type { useExportDimensions } from "../export/useExportDimensions";
 import type { useExportSession } from "../export/useExportSession";
 import type { useExportSettings } from "../export/useExportSettings";
 import type { useExportStatusViewModel } from "../export/useExportStatusViewModel";
-import type { useVideoEditorPresets } from "../presets/useVideoEditorPresets";
 import type { useProjectState } from "../state/useProjectState";
+import type { VideoPlaybackRef } from "../VideoPlayback";
+import { AppFrameHeader } from "./AppFrameHeader";
+import { AppUpdateButton } from "./AppUpdateButton";
 import { EditorExportMenu } from "./EditorExportMenu";
-import { EditorPresetMenu } from "./EditorPresetMenu";
-
-// Keep the preset implementation available for future use.
-const SHOW_PRESETS_BUTTON = false;
 
 type Props = {
-	clipsOpen: boolean;
-	onToggleClips: () => void;
+	projectRevision?: string;
 	t: ReturnType<typeof useI18n>["t"];
 	headerLeftControlsPaddingClass: string;
 	project: ReturnType<typeof useProjectState>;
 	projectBrowserTriggerRef: RefObject<HTMLButtonElement | null>;
 	projectNameInputRef: RefObject<HTMLInputElement | null>;
 	projectDisplayName: string;
+	videoPlaybackRef: RefObject<VideoPlaybackRef | null>;
 	hasUnsavedChanges: boolean;
 	canUndo: boolean;
 	canRedo: boolean;
 	handleOpenProjectBrowser: () => void;
+	handleOpenRecordingHud: () => Promise<void>;
 	handleUndo: () => void;
 	handleRedo: () => void;
 	handleProjectNameSubmit: (event?: FormEvent<HTMLFormElement>) => void;
 	closeProjectNameEditor: () => void;
-	presets: ReturnType<typeof useVideoEditorPresets>;
 	exportSettings: ReturnType<typeof useExportSettings>;
 	exportSession: ReturnType<typeof useExportSession>;
 	exportDimensions: ReturnType<typeof useExportDimensions>;
@@ -53,15 +48,16 @@ type Props = {
 	handleRetrySaveExport: () => void;
 	handleStartExportFromDropdown: () => void;
 	revealExportedFile: () => void;
-	exportMessage: string | null;
 	prepareExportForShare: () => Promise<string | undefined>;
 	onRequestShareSignIn: () => void;
+	onRequestFeedbackSignIn: () => void;
 	shareRequestNonce: number;
 	authToken?: string;
 	accountId?: string;
 };
 
 export function EditorHeader(props: Props) {
+	const { t: uiText } = useUiLocale();
 	const {
 		t,
 		headerLeftControlsPaddingClass,
@@ -72,11 +68,11 @@ export function EditorHeader(props: Props) {
 		canUndo,
 		canRedo,
 		handleOpenProjectBrowser,
+		handleOpenRecordingHud,
 		handleUndo,
 		handleRedo,
 		handleProjectNameSubmit,
 		closeProjectNameEditor,
-		presets,
 		exportSettings,
 		exportSession,
 		exportDimensions,
@@ -91,7 +87,6 @@ export function EditorHeader(props: Props) {
 		handleRetrySaveExport,
 		handleStartExportFromDropdown,
 		revealExportedFile,
-		exportMessage,
 	} = props;
 	const {
 		isEditingProjectName,
@@ -100,29 +95,41 @@ export function EditorHeader(props: Props) {
 		setProjectNameDraft,
 		isSavingProjectName,
 	} = project;
+	const { isFocusVisible, focusProps } = useFocusRing({ isTextInput: true });
+	const projectTitleId = useId();
+	const renameButtonRef = useRef<HTMLButtonElement>(null);
+	const restoreRenameFocus = useRef(false);
+	useLayoutEffect(() => {
+		if (!isEditingProjectName && restoreRenameFocus.current) {
+			restoreRenameFocus.current = false;
+			renameButtonRef.current?.focus();
+		}
+	}, [isEditingProjectName]);
+	const recordingUnavailable =
+		exportSession.isExporting ||
+		exportSession.isOptimizingGif ||
+		exportSession.hasPendingExportSave;
 
 	return (
-		<header
-			className="editor-header [--text-sm:0.8125rem] relative z-50 grid h-14 shrink-0 border-b border-separator grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4"
-			style={{ WebkitAppRegion: "drag" } as CSSProperties}
-		>
+		<AppFrameHeader className="editor-header">
 			<div
-				className={`editor-header-start flex min-w-0 items-center gap-1 ${headerLeftControlsPaddingClass}`}
-				style={{ WebkitAppRegion: "no-drag" } as CSSProperties}
+				className={`editor-header-start sliding-highlight-group flex min-w-0 items-center gap-1 ${headerLeftControlsPaddingClass}`}
 			>
-				<Button
-					ref={projectBrowserTriggerRef}
-					type="button"
-					variant="ghost"
-					size="sm"
-					onClick={handleOpenProjectBrowser}
-					className="h-9 shrink-0 gap-2 px-3"
-					title="Home"
-					aria-label="Home"
-				>
-					<House weight="fill" className="h-4 w-4" />
-					<span>Home</span>
-				</Button>
+				<SlidingHighlight items=".button--ghost" />
+				<span className="contents" title={uiText("ui.home")}>
+					<Button
+						ref={projectBrowserTriggerRef}
+						type="button"
+						variant="ghost"
+						size="sm"
+						onClick={handleOpenProjectBrowser}
+						className="editor-header-icon-button h-9 shrink-0 gap-2 px-3"
+						aria-label={uiText("ui.home")}
+					>
+						<House weight="fill" className="h-4 w-4" />
+						<span className="editor-header-button-label">{uiText("ui.home")}</span>
+					</Button>
+				</span>
 				<span
 					aria-hidden="true"
 					className="mx-2 shrink-0 text-xl font-light text-muted-foreground/60"
@@ -132,19 +139,21 @@ export function EditorHeader(props: Props) {
 
 				<div
 					className="editor-header-title flex min-w-0 items-center"
-					style={{ WebkitAppRegion: "no-drag" } as CSSProperties}
+					title={isEditingProjectName ? undefined : projectDisplayName}
 				>
 					{isEditingProjectName ? (
 						<form
 							onSubmit={(event) => void handleProjectNameSubmit(event)}
-							className="flex w-full min-w-0 items-center gap-1.5 px-1"
+							className="flex w-full min-w-0 items-center gap-1.5 px-2"
 						>
 							<input
+								{...focusProps}
 								ref={projectNameInputRef}
 								type="text"
 								value={projectNameDraft}
 								onChange={(event) => setProjectNameDraft(event.target.value)}
-								onBlur={() => {
+								onBlur={(event) => {
+									focusProps.onBlur?.(event);
 									if (
 										!isSavingProjectName &&
 										projectNameDraft.trim() !== projectDisplayName
@@ -155,77 +164,67 @@ export function EditorHeader(props: Props) {
 								onKeyDown={(event) => {
 									if (event.key === "Escape") {
 										event.preventDefault();
+										restoreRenameFocus.current = true;
 										closeProjectNameEditor();
 									}
 								}}
 								disabled={isSavingProjectName}
 								className="inline-project-name h-9 min-w-0 max-w-full text-sm font-semibold tracking-tight text-foreground/90 disabled:cursor-wait"
-								style={{ width: `${Math.max(12, projectNameDraft.length + 1)}ch` }}
+								data-focus-visible={isFocusVisible || undefined}
 								aria-label={t("editor.project.renameInput", "Project name")}
 							/>
 						</form>
 					) : (
 						<Button
+							ref={renameButtonRef}
 							variant="ghost"
 							type="button"
 							onClick={() => setIsEditingProjectName(true)}
-							className="inline-flex h-9 min-w-0 max-w-full items-center gap-1.5 rounded-lg px-2"
-							title={t("editor.project.renameTitle", "Rename project")}
+							className="inline-flex h-9 min-w-0 max-w-full cursor-text items-center gap-1.5 rounded-lg px-2 hover:bg-transparent"
 							aria-label={t("editor.project.renameTitle", "Rename project")}
+							aria-describedby={projectTitleId}
 						>
-							<span className="truncate text-sm font-semibold tracking-tight text-foreground/90">
+							<span
+								id={projectTitleId}
+								className="truncate text-sm font-semibold tracking-tight text-foreground/90"
+							>
 								{projectDisplayName}
 							</span>
 						</Button>
 					)}
 				</div>
-				<Separator orientation="vertical" className="mx-3 h-5 shrink-0 self-center" />
-				<Button
-					variant="secondary"
-					size="sm"
-					className="h-9 shrink-0 gap-2"
-					aria-expanded={props.clipsOpen}
-					onClick={props.onToggleClips}
-				>
-					<FilmStrip weight={props.clipsOpen ? "fill" : "regular"} className="size-4" />
-					Clips
-				</Button>
 			</div>
 
-			<div
-				className="editor-header-end flex min-w-0 items-center justify-self-end gap-3"
-				style={{ WebkitAppRegion: "no-drag" } as CSSProperties}
-			>
+			<div className="editor-header-end sliding-highlight-group flex min-w-0 items-center justify-self-end gap-3">
+				<SlidingHighlight items=".button--ghost" />
 				<div className="flex items-center gap-1">
-					<Separator orientation="vertical" className="mx-3 h-5 shrink-0 self-center" />
-					<IconTooltip label={t("common.actions.undo", "Deshacer")}>
-						<Button
-							type="button"
-							variant="ghost"
-							onClick={handleUndo}
-							disabled={!canUndo}
-							className="inline-flex h-9 w-9 min-w-9 items-center justify-center p-0 disabled:cursor-not-allowed"
-							aria-label={t("common.actions.undo", "Deshacer")}
-						>
-							<Undo2 className="h-4 w-4" />
-						</Button>
-					</IconTooltip>
-					<IconTooltip label={t("common.actions.redo", "Rehacer")}>
-						<Button
-							type="button"
-							variant="ghost"
-							onClick={handleRedo}
-							disabled={!canRedo}
-							className="inline-flex h-9 w-9 min-w-9 items-center justify-center p-0 disabled:cursor-not-allowed"
-							aria-label={t("common.actions.redo", "Rehacer")}
-						>
-							<Redo2 className="h-4 w-4" />
-						</Button>
-					</IconTooltip>
+					<Button
+						type="button"
+						variant="ghost"
+						onClick={handleUndo}
+						disabled={!canUndo}
+						className="inline-flex h-9 w-9 min-w-9 items-center justify-center p-0 disabled:cursor-not-allowed"
+						title={t("common.actions.undo", "Undo")}
+						aria-label={t("common.actions.undo", "Undo")}
+					>
+						<Undo2 className="h-4 w-4" />
+					</Button>
+					<Button
+						type="button"
+						variant="ghost"
+						onClick={handleRedo}
+						disabled={!canRedo}
+						className="inline-flex h-9 w-9 min-w-9 items-center justify-center p-0 disabled:cursor-not-allowed"
+						title={t("common.actions.redo", "Redo")}
+						aria-label={t("common.actions.redo", "Redo")}
+					>
+						<Undo2 mirrored className="h-4 w-4" />
+					</Button>
 				</div>
-				{SHOW_PRESETS_BUTTON && <EditorPresetMenu t={t} presets={presets} />}
+				<Separator orientation="vertical" className="h-5 shrink-0 self-center" />
 				<EditorExportMenu
 					t={t}
+					videoPlaybackRef={props.videoPlaybackRef}
 					exportSettings={exportSettings}
 					exportSession={exportSession}
 					exportDimensions={exportDimensions}
@@ -240,8 +239,15 @@ export function EditorHeader(props: Props) {
 					handleRetrySaveExport={handleRetrySaveExport}
 					handleStartExportFromDropdown={handleStartExportFromDropdown}
 					revealExportedFile={revealExportedFile}
-					exportMessage={exportMessage}
+					onRecordNew={
+						project.projectBrowserOpen || recordingUnavailable
+							? undefined
+							: () => void handleOpenRecordingHud()
+					}
 					projectPath={project.currentProjectPath}
+					projectSourcePath={project.videoSourcePath}
+					openedSavedProject={project.openedSavedProject}
+					projectRevision={props.projectRevision}
 					projectTitle={projectDisplayName}
 					prepareExportForShare={props.prepareExportForShare}
 					onRequestShareSignIn={props.onRequestShareSignIn}
@@ -249,7 +255,8 @@ export function EditorHeader(props: Props) {
 					authToken={props.authToken}
 					accountId={props.accountId}
 				/>
+				<AppUpdateButton />
 			</div>
-		</header>
+		</AppFrameHeader>
 	);
 }

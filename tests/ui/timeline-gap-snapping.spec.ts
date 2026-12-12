@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Locator } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { installDesktopBridge } from "./bridge";
 
 async function prepare(page: Page) {
@@ -11,7 +11,7 @@ async function prepare(page: Page) {
 	const row = (await page.locator('[data-timeline-row="row-clip"]').boundingBox())!;
 	await page.mouse.click(row.x + row.width / 2, row.y - 8);
 	await expect(page.getByTestId("playhead-cap")).toHaveAttribute("aria-label", "Playhead 3.0s");
-	await page.getByRole("button", { name: "Split Clip (C)", exact: true }).click();
+	await page.getByRole("button", { name: /^Split Clip \(/ }).click();
 	await expect(clips).toHaveCount(2);
 	return { clips, row };
 }
@@ -23,16 +23,34 @@ async function resizeEnd(page: Page, block: Locator, x: number) {
 	await page.mouse.up();
 }
 
+test("the timeline ruler aligns its timestamp with the playhead at a clip split", async ({
+	page,
+}) => {
+	const { clips } = await prepare(page);
+	await expect(clips.nth(1)).toHaveAttribute("data-start-ms", "3000");
+	const line = page.getByTestId("timeline-playhead").locator(":scope > div");
+	const tick = page
+		.getByTestId("timeline-ruler")
+		.getByText("0:03", { exact: true })
+		.locator("..")
+		.locator("..")
+		.locator(":scope > span");
+	const [marker, playhead] = await Promise.all([tick.boundingBox(), line.boundingBox()]);
+	expect(Math.abs(marker!.x + marker!.width / 2 - playhead!.x)).toBeLessThan(1);
+});
+
 test("zoom ends snap to clip cuts, release, and can span the gutter", async ({ page }) => {
 	const { clips } = await prepare(page);
 	const first = (await clips.first().locator(".timeline-block").boundingBox())!;
 	const second = (await clips.nth(1).locator(".timeline-block").boundingBox())!;
 	const zoomRow = (await page.locator('[data-timeline-row="row-zoom"]').boundingBox())!;
-	await page.mouse.click(first.x + first.width / 3, zoomRow.y + 24);
+	// Begin far enough from the cut for the resize to activate before snapping.
+	await page.mouse.click(first.x + first.width / 4, zoomRow.y + 24);
 	const zoom = page.locator('[data-variant="zoom"]');
 	await expect(zoom).toHaveCount(1);
 	await resizeEnd(page, zoom, first.x + first.width - 4);
 	await expect(zoom).toHaveAttribute("data-end-ms", "3000");
+	await expect(zoom).toHaveAttribute("data-stored-end-ms", "3000");
 	let box = (await zoom.boundingBox())!;
 	expect(box.x + box.width).toBeCloseTo(first.x + first.width, 0);
 	await resizeEnd(page, zoom, first.x + first.width - 30);
@@ -83,11 +101,13 @@ test("dragging a zoom soft-snaps its end to the cut without changing duration", 
 	const { clips } = await prepare(page);
 	const first = (await clips.first().locator(".timeline-block").boundingBox())!;
 	const row = (await page.locator('[data-timeline-row="row-zoom"]').boundingBox())!;
-	await page.mouse.click(first.x + first.width / 3, row.y + 24);
+	// Start the drag outside the snap threshold so the pointer travels to the cut.
+	await page.mouse.click(first.x + first.width / 4, row.y + 24);
 	const zoom = page.locator('[data-variant="zoom"]');
 	await expect(zoom).toHaveCount(1);
 	const start = Number(await zoom.getAttribute("data-start-ms"));
 	const end = Number(await zoom.getAttribute("data-end-ms"));
+	await zoom.locator(".timeline-block").hover();
 	const box = (await zoom.boundingBox())!;
 	const delta = first.width * ((3000 - (end - start) - start) / 3000) - 4;
 	await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);

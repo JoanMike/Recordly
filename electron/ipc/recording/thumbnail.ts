@@ -1,5 +1,5 @@
-import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -9,15 +9,14 @@ import { resolveApprovedLocalMediaPath } from "../project/manager";
 import { getRecordingsDir } from "../utils";
 
 const run = promisify(execFile);
+const THUMBNAIL_FILTER =
+	"scale=384:216:force_original_aspect_ratio=increase:flags=lanczos,crop=384:216";
+const THUMBNAIL_QUALITY = "3";
 const THUMBNAIL_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const pending = new Map<string, Promise<string>>();
 let queue = Promise.resolve();
 
-/** Decode one small still, never a video player per library row. */
-/**
- * Cached stills are keyed by path+mtime+size, so editing a recording leaves the
- * old entry orphaned forever. Drop entries nobody has asked for in a month.
- */
+/** Removes cached recording thumbnails that have not been touched in 30 days. */
 export async function pruneRecordingThumbnailCache(now = Date.now()): Promise<number> {
 	const dir = path.join(app.getPath("userData"), "recording-thumbnails");
 	let entries;
@@ -42,6 +41,7 @@ export async function pruneRecordingThumbnailCache(now = Date.now()): Promise<nu
 	return removed;
 }
 
+/** Decode one still per recording for the library. */
 export async function getRecordingThumbnail(candidate: string): Promise<string> {
 	const root = await fs.realpath(await getRecordingsDir());
 	const file = await resolveApprovedLocalMediaPath(candidate);
@@ -49,54 +49,67 @@ export async function getRecordingThumbnail(candidate: string): Promise<string> 
 		throw new Error("Recording is outside the Videos library");
 	const stat = await fs.stat(file);
 	if (!stat.isFile()) throw new Error("Recording is not a file");
-	const key = createHash("sha256").update(`${file}:${stat.mtimeMs}:${stat.size}`).digest("hex");
+	const key = createHash("sha256")
+		.update(
+			JSON.stringify([file, stat.mtimeMs, stat.size, THUMBNAIL_FILTER, THUMBNAIL_QUALITY]),
+		)
+		.digest("hex");
 	const existing = pending.get(key);
 	if (existing) return existing;
 	const cache = path.join(app.getPath("userData"), "recording-thumbnails", `${key}.jpg`);
-	const task = queue.then(async () => {
+	const task = (async () => {
 		let jpeg: Buffer;
 		try {
 			jpeg = await fs.readFile(cache);
 		} catch (error) {
 			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-			const result = await run(
-				getFfmpegBinaryPath(),
-				[
-					"-hide_banner",
-					"-loglevel",
-					"error",
-					"-nostdin",
-					"-threads",
-					"1",
-					"-i",
-					file,
-					"-frames:v",
-					"1",
-					"-an",
-					"-vf",
-					"scale=160:90:force_original_aspect_ratio=increase,crop=160:90",
-					"-q:v",
-					"5",
-					"-f",
-					"image2pipe",
-					"-c:v",
-					"mjpeg",
-					"pipe:1",
-				],
-				{ encoding: "buffer", maxBuffer: 512 * 1024, timeout: 15000, windowsHide: true },
+			const generation = queue.then(async () => {
+				const result = await run(
+					await getFfmpegBinaryPath(),
+					[
+						"-hide_banner",
+						"-loglevel",
+						"error",
+						"-nostdin",
+						"-threads",
+						"1",
+						"-i",
+						file,
+						"-frames:v",
+						"1",
+						"-an",
+						"-vf",
+						THUMBNAIL_FILTER,
+						"-q:v",
+						THUMBNAIL_QUALITY,
+						"-f",
+						"image2pipe",
+						"-c:v",
+						"mjpeg",
+						"pipe:1",
+					],
+					{
+						encoding: "buffer",
+						maxBuffer: 512 * 1024,
+						timeout: 15000,
+						windowsHide: true,
+					},
+				);
+				const jpeg = result.stdout;
+				if (!jpeg.length) throw new Error("Recording has no preview frame");
+				await fs.mkdir(path.dirname(cache), { recursive: true });
+				await fs.writeFile(cache, jpeg);
+				return jpeg;
+			});
+			queue = generation.then(
+				() => undefined,
+				() => undefined,
 			);
-			jpeg = result.stdout;
-			if (!jpeg.length) throw new Error("Recording has no preview frame");
-			await fs.mkdir(path.dirname(cache), { recursive: true });
-			await fs.writeFile(cache, jpeg);
+			jpeg = await generation;
 		}
 		return `data:image/jpeg;base64,${jpeg.toString("base64")}`;
-	});
+	})();
 	pending.set(key, task);
-	queue = task.then(
-		() => undefined,
-		() => undefined,
-	);
 	try {
 		return await task;
 	} finally {

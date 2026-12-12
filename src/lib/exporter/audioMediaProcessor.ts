@@ -1,7 +1,8 @@
-import { WebDemuxer } from "web-demuxer";
-import { AudioTimelineProcessor } from "./audioTimelineProcessor";
+import type { WebDemuxer } from "web-demuxer";
 import { DECODE_BACKPRESSURE_LIMIT, OFFLINE_AUDIO_SAMPLE_RATE } from "./audioProcessorShared";
+import { AudioTimelineProcessor } from "./audioTimelineProcessor";
 import { resolveMediaElementSource } from "./localMediaSource";
+import { createWebDemuxer } from "./webDemuxerFactory";
 
 export class AudioMediaProcessor extends AudioTimelineProcessor {
 	protected async decodeAudioFromUrl(url: string): Promise<AudioBuffer | null> {
@@ -26,7 +27,7 @@ export class AudioMediaProcessor extends AudioTimelineProcessor {
 
 		try {
 			const wasmUrl = new URL("./wasm/web-demuxer.wasm", window.location.href).href;
-			demuxer = new WebDemuxer({ wasmFilePath: wasmUrl });
+			demuxer = createWebDemuxer({ wasmFilePath: wasmUrl });
 			await demuxer.load(source.src);
 
 			let audioConfig: AudioDecoderConfig;
@@ -117,6 +118,7 @@ export class AudioMediaProcessor extends AudioTimelineProcessor {
 				},
 			});
 
+			decoder.ondequeue = notifyDecodeCapacityAvailable;
 			decoder.configure(audioConfig);
 
 			const audioStream = demuxer.read("audio");
@@ -141,6 +143,7 @@ export class AudioMediaProcessor extends AudioTimelineProcessor {
 				}
 				if (decodeError) throw decodeError;
 			} finally {
+				decoder.ondequeue = null;
 				notifyDecodeCapacityAvailable();
 				try {
 					await reader.cancel();
@@ -239,6 +242,7 @@ export class AudioMediaProcessor extends AudioTimelineProcessor {
 		const source = await resolveMediaElementSource(url);
 		try {
 			const media = document.createElement("video");
+			// Only metadata is read; CORS access to decoded media is unnecessary.
 			media.preload = "metadata";
 			media.src = source.src;
 

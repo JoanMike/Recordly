@@ -115,14 +115,21 @@ function resolveClipSequenceDrag(
 	activeItem: TimelineRegionSpan,
 	siblings: TimelineRegionSpan[],
 	proposedStart: number,
+	resolvedSequenceIndex?: number,
 ): ClipSequenceSpan {
 	const duration = activeItem.end - activeItem.start;
 	const center = proposedStart + duration / 2;
 	const movingRight = proposedStart > activeItem.start;
-	const sequenceIndex = siblings.filter((sibling) => {
-		const siblingCenter = (sibling.start + sibling.end) / 2;
-		return movingRight ? siblingCenter <= center : siblingCenter < center;
-	}).length;
+	// A drag preview already chose its insertion point. Its packed timestamp is
+	// not a pointer position: resolving that timestamp again can select another
+	// neighbor when the two clip durations differ, even by just a millisecond.
+	const sequenceIndex =
+		resolvedSequenceIndex !== undefined && Number.isInteger(resolvedSequenceIndex)
+			? Math.max(0, Math.min(siblings.length, resolvedSequenceIndex))
+			: siblings.filter((sibling) => {
+					const siblingCenter = (sibling.start + sibling.end) / 2;
+					return movingRight ? siblingCenter <= center : siblingCenter < center;
+				}).length;
 	const start = siblings
 		.slice(0, sequenceIndex)
 		.reduce((sum, sibling) => sum + sibling.end - sibling.start, 0);
@@ -180,16 +187,17 @@ export function resolveResizeEnd(
 		"totalMs" | "minItemDurationMs" | "allRegionSpans" | "hasOverlap"
 	>,
 ): Span | null {
+	if (!Number.isFinite(updatedSpan.start) || !Number.isFinite(updatedSpan.end)) return null;
+
 	const { totalMs, minItemDurationMs, allRegionSpans, hasOverlap } = config;
 	const activeItem = allRegionSpans.find((region) => region.id === activeItemId);
+	const resizedStart =
+		activeItem && updatedSpan.start !== activeItem.start && updatedSpan.end === activeItem.end;
 	if (activeItem?.rowId === CLIP_ROW_ID) {
-		if (!Number.isFinite(updatedSpan.start) || !Number.isFinite(updatedSpan.end)) return null;
 		// Source limits are enforced by the clip command. Negative left edges and
 		// extension beyond the old sequence end reveal trimmed source before repacking.
 		const minDuration = Math.max(1, minItemDurationMs);
-		const resizedLeft =
-			updatedSpan.start !== activeItem.start && updatedSpan.end === activeItem.end;
-		return resizedLeft
+		return resizedStart
 			? {
 					start: Math.min(updatedSpan.start, updatedSpan.end - minDuration),
 					end: updatedSpan.end,
@@ -198,6 +206,31 @@ export function resolveResizeEnd(
 					start: updatedSpan.start,
 					end: Math.max(updatedSpan.end, updatedSpan.start + minDuration),
 				};
+	}
+	if (resizedStart && activeItem?.minResizeStartMs !== undefined) {
+		// Audio left trims are bounded by the file start and the preceding
+		// region. Moving the right edge would also change which audio plays.
+		const earliestStart = getSiblingSpans(
+			activeItemId,
+			activeItem.rowId,
+			allRegionSpans,
+		).reduce(
+			(start, sibling) =>
+				sibling.end <= activeItem.start ? Math.max(start, sibling.end) : start,
+			activeItem.minResizeStartMs,
+		);
+		const minDuration = Math.min(
+			Math.max(1, minItemDurationMs),
+			activeItem.end - activeItem.start,
+		);
+		const latestStart = activeItem.end - minDuration;
+		if (earliestStart > latestStart || (totalMs > 0 && activeItem.end > totalMs)) return null;
+
+		const span = {
+			start: Math.max(earliestStart, Math.min(updatedSpan.start, latestStart)),
+			end: activeItem.end,
+		};
+		return hasOverlap(span, activeItemId) ? null : span;
 	}
 	let clamped = clampSpanToBounds(updatedSpan, { totalMs, minItemDurationMs });
 	const effectiveMinDuration =
@@ -225,7 +258,7 @@ export function resolveResizeEnd(
 
 export function resolveDragEnd(
 	activeItemId: string,
-	updatedSpan: Span,
+	updatedSpan: ClipSequenceSpan,
 	proposedRowId: string,
 	config: Pick<
 		DndEngineConfig,
@@ -250,6 +283,7 @@ export function resolveDragEnd(
 				activeItem,
 				getSiblingSpans(activeItemId, resolvedRowId, allRegionSpans),
 				proposedStart,
+				updatedSpan.sequenceIndex,
 			),
 			rowId: resolvedRowId,
 		};

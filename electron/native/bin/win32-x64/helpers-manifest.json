@@ -5,31 +5,31 @@
 	"helpers": {
 		"wgc-capture": {
 			"binaryName": "wgc-capture.exe",
-			"binarySha256": "75e998251923282526f2094313b3b4932ea380e359d1f2cdc5c0e590a950bba8",
+			"binarySha256": "faebd5d27a91ced6c61fa8587636d0ac73bc2f5f3d0184760b8b84ad58df3368",
 			"sourceDir": "electron/native/wgc-capture",
-			"sourceFingerprint": "14bd266a0fa74e716bfec7fd42a53ab25dfe2803bf73bf9ecf3f2402f85f3a75",
-			"updatedAt": "2026-12-12T17:45:37.347Z"
+			"sourceFingerprint": "a9da2c3edeff69077169d9dfcda6a036f4991e8fe0f2fd7150102c8b632b3fca",
+			"updatedAt": "2026-12-12T18:39:15.150Z"
 		},
 		"cursor-monitor": {
 			"binaryName": "cursor-monitor.exe",
-			"binarySha256": "6b2c37e6155d23c988d692f1b5a6a5226348d3a7636a9bfec86c1705dc01f68c",
+			"binarySha256": "a407eae85be091182143ccb4b65c994730c65aa72be511cbbff3cad4c7ce7464",
 			"sourceDir": "electron/native/cursor-monitor",
-			"sourceFingerprint": "5c6b806f97d1a5f38453f21a6475a60eb5800a431d128e6a3b6403aa6f7dd728",
-			"updatedAt": "2026-10-28T19:48:37.266Z"
+			"sourceFingerprint": "93bd1e8b29d70b7be7258dbfdc9533c9524f88876d287c43d19c9e8589a365c5",
+			"updatedAt": "2026-12-12T18:40:43.456Z"
 		},
 		"recordly-gpu-export": {
 			"binaryName": "recordly-gpu-export.exe",
-			"binarySha256": "e2b820dc4d34e15d53c013a148c70d42e5fcecb28ab0b1eeab3359f5d9b7d2a0",
+			"binarySha256": "0ce3b3ffb9cf3436d6eb398034b3ad9f06b14ac95b042bdfe0febe7d69256a81",
 			"sourceDir": "electron/native/gpu-export-probe",
-			"sourceFingerprint": "37a5842eba63cdeccfddd02cc278a98207248fb0aa6b56153fb85ed152c908c1",
-			"updatedAt": "2026-10-27T23:33:56.644Z"
+			"sourceFingerprint": "3a3aade0267baa136c0bc1e2386942842910d920039a62a1e56ac7f0dec0ccbb",
+			"updatedAt": "2026-12-12T18:39:27.132Z"
 		},
 		"recordly-nvidia-cuda-compositor": {
 			"binaryName": "recordly-nvidia-cuda-compositor.exe",
-			"binarySha256": "250a3f8cac7c6ea38a873434d23d4b2be7d6555e42cc0b405aa26f774169159c",
+			"binarySha256": "606127b134c56413b24fbfe1e19881542c4d18b0e3e371a502b24639ef59c2f4",
 			"sourceDir": "electron/native/nvidia-cuda-compositor",
-			"sourceFingerprint": "de1219228ce326e96d1f4815a3763b10d5f235cc1286bc6542c99707a85d5947",
-			"updatedAt": "2026-05-27T11:29:32.957Z"
+			"sourceFingerprint": "a4f0024b4f3e3ada20047d4f431ccbb0b7c3069cb8f470be4d6f9df605b47071",
+			"updatedAt": "2026-11-22T02:13:52.175Z"
 		}
 	}
 }

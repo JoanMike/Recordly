@@ -1,19 +1,22 @@
-import { systemPreferences } from "electron";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { systemPreferences } from "electron";
 import { getNativeMacWindowsFrontToBack } from "./cursor/bounds";
+import { getDesktopSources } from "./register/sources";
 import type { CapturePickerWindow, SelectedSource } from "./types";
 import { getScreen, parseWindowId } from "./utils";
-import { getCursorMonitorExePath } from "./paths/binaries";
-import { getDesktopSources } from "./register/sources";
+import { readWindowsWindowGeometry } from "./windowsWindowGeometry";
 
 const exec = promisify(execFile);
 
 // GetTopWindow/GetWindow walks front to back. Restrict the result to Electron's
 // capturable sources rather than inventing source IDs or changing capture routes.
+// Skip click-through layered windows and cloaked windows: GPU overlays such as
+// NVIDIA's keep one over the whole screen, which otherwise wins every hit test.
 const WINDOWS_SCRIPT = `Add-Type -TypeDefinition @"
 using System; using System.Runtime.InteropServices; using System.Collections.Generic;
 public static class RecordlyPickerWindows {
+ const long ClickThroughStyles = 0x80000 | 0x20; // WS_EX_LAYERED | WS_EX_TRANSPARENT
  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
  [DllImport("user32.dll")] static extern IntPtr GetTopWindow(IntPtr h);
  [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint command);
@@ -24,61 +27,30 @@ public static class RecordlyPickerWindows {
  const int WS_EX_TRANSPARENT = 0x00000020;
  const int WS_EX_TOOLWINDOW = 0x00000080;
  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT rect);
+ [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint processId);
  [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
  [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attribute, out RECT rect, int size);
- public class Entry { public long id; public int x, y, width, height; }
+ [DllImport("dwmapi.dll")] static extern int DwmGetWindowAttribute(IntPtr h, int attribute, out int value, int size);
+ [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")] static extern IntPtr GetWindowLongPtr(IntPtr h, int index);
+ public class Entry { public long id; public uint ownerPid; public int x, y, width, height; }
  public static Entry[] List() {
   SetThreadDpiAwarenessContext(new IntPtr(-4));
   var list = new List<Entry>(); var seen = new HashSet<long>();
   for (var h = GetTopWindow(IntPtr.Zero); h != IntPtr.Zero && seen.Add(h.ToInt64()); h = GetWindow(h, 2)) {
    if (!IsWindowVisible(h) || IsIconic(h)) continue;
-   var exStyle = GetWindowLong(h, GWL_EXSTYLE);
-   // Click-through and tool overlays (cursor overlays, HUDs, OBS helpers) are
-   // listed by Electron as ordinary windows and win the hit-test because they
-   // cover the screen; picking one records an empty, unfocusable surface.
-   if ((exStyle & WS_EX_TRANSPARENT) != 0 || (exStyle & WS_EX_TOOLWINDOW) != 0) continue;
+   if ((GetWindowLongPtr(h, -20).ToInt64() & ClickThroughStyles) == ClickThroughStyles) continue;
+   int cloaked; if (DwmGetWindowAttribute(h, 14, out cloaked, 4) == 0 && cloaked != 0) continue;
+   uint ownerPid; GetWindowThreadProcessId(h, out ownerPid);
    RECT rect;
    if (DwmGetWindowAttribute(h, 9, out rect, Marshal.SizeOf(typeof(RECT))) != 0 && !GetWindowRect(h, out rect)) continue;
    if (rect.Right <= rect.Left || rect.Bottom <= rect.Top) continue;
-   list.Add(new Entry { id = h.ToInt64(), x = rect.Left, y = rect.Top, width = rect.Right - rect.Left, height = rect.Bottom - rect.Top });
+   list.Add(new Entry { id = h.ToInt64(), ownerPid = ownerPid, x = rect.Left, y = rect.Top, width = rect.Right - rect.Left, height = rect.Bottom - rect.Top });
   }
   return list.ToArray();
  }
 }
 "@
 ConvertTo-Json -InputObject @([RecordlyPickerWindows]::List()) -Compress`;
-
-type WindowRectEntry = { id: number; x: number; y: number; width: number; height: number };
-
-/**
- * The bundled cursor-monitor helper can enumerate the same windows in-process.
- * Spawning it takes ~100 ms; the PowerShell fallback pays a ~500 ms Add-Type
- * compile on every picker open.
- */
-async function listWindowsNativeHelper(): Promise<WindowRectEntry[] | null> {
-	try {
-		const { stdout } = await exec(getCursorMonitorExePath(), ["--list-windows"], {
-			timeout: 5000,
-			maxBuffer: 4 * 1024 * 1024,
-		});
-		const parsed: unknown = JSON.parse(stdout);
-		if (!Array.isArray(parsed) || parsed.length === 0) return null;
-		return parsed as WindowRectEntry[];
-	} catch {
-		return null;
-	}
-}
-
-async function listWindowsPowerShell(): Promise<WindowRectEntry[]> {
-	const { stdout } = await exec(
-		"powershell.exe",
-		["-NoProfile", "-NonInteractive", "-Command", WINDOWS_SCRIPT],
-		{ timeout: 10000, maxBuffer: 4 * 1024 * 1024 },
-	);
-	const parsed: unknown = JSON.parse(stdout);
-	if (!Array.isArray(parsed)) throw new Error("Unable to read window positions.");
-	return parsed as WindowRectEntry[];
-}
 
 export async function listCapturePickerWindows(): Promise<CapturePickerWindow[]> {
 	if (process.platform === "darwin") {
@@ -118,11 +90,26 @@ export async function listCapturePickerWindows(): Promise<CapturePickerWindow[]>
 			typeof source.id === "string" && source.id.startsWith("window:"),
 	);
 	const byId = new Map(capturable.map((source) => [parseWindowId(source.id), source]));
-	const entries = (await listWindowsNativeHelper()) ?? (await listWindowsPowerShell());
+	let entries: unknown;
+	try {
+		entries = await readWindowsWindowGeometry(["--list-windows"]);
+	} catch {
+		// Keep selection working with older packaged helper binaries.
+		const { stdout } = await exec(
+			"powershell.exe",
+			["-NoProfile", "-NonInteractive", "-Command", WINDOWS_SCRIPT],
+			{ timeout: 15000, windowsHide: true, maxBuffer: 4 * 1024 * 1024 },
+		);
+		entries = JSON.parse(stdout);
+	}
+	if (!Array.isArray(entries)) throw new Error("Unable to read window positions.");
 	return entries.flatMap((entry) => {
 		const source = byId.get(entry.id);
 		if (
 			!source ||
+			// The transparent fullscreen HUD sits above other apps. Never let it
+			// (or another Recordly window) mask the windows underneath in hit tests.
+			entry.ownerPid === process.pid ||
 			![entry.x, entry.y, entry.width, entry.height].every(Number.isFinite) ||
 			entry.width <= 0 ||
 			entry.height <= 0

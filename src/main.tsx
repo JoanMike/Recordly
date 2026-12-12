@@ -1,9 +1,14 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App.tsx";
+import { AppErrorBoundary } from "./components/feedback/AppErrorBoundary";
 import { I18nProvider } from "./contexts/I18nContext.tsx";
 import { ThemeProvider } from "./contexts/ThemeContext.tsx";
+import { installPointerFocusGuard } from "./lib/pointerFocus";
 import "./index.css";
+
+const removePointerFocusGuard = installPointerFocusGuard();
+import.meta.hot?.dispose(removePointerFocusGuard);
 
 document.documentElement.dataset.platform = /mac/i.test(navigator.platform) ? "macos" : "other";
 
@@ -17,7 +22,9 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
 	<React.StrictMode>
 		<ThemeProvider>
 			<I18nProvider>
-				<App />
+				<AppErrorBoundary>
+					<App />
+				</AppErrorBoundary>
 			</I18nProvider>
 		</ThemeProvider>
 	</React.StrictMode>,

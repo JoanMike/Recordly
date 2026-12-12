@@ -1,5 +1,7 @@
+import type { User } from "@supabase/supabase-js";
 import { expect, it } from "vitest";
-import { type AccountProfileUser, getAccountProfile } from "./account-avatar";
+import { getAccountProfile } from "./account-avatar";
+
 it("uses OAuth profile photos and falls back to name or email initials", () => {
 	const user: AccountProfileUser = {
 		email: "alex@example.com",

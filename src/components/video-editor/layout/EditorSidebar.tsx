@@ -1,24 +1,49 @@
-import { Camera, ClosedCaptioning, Cursor, Gear, FrameCorners } from "@/components/ui/icons";
-import {
-	ToggleButtonGroup,
-	ToggleButton,
-	Tooltip,
-	Card,
-	Switch,
-	Label,
-} from "@heroui/react";
+import { Button, Card, Label, Separator, Switch, ToggleButton, Tooltip } from "@heroui/react";
 import type { ComponentProps, ReactNode } from "react";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
+import { Camera, ClosedCaptioning, Cursor, FrameCorners, Gear } from "@/components/ui/icons";
+import { SlidingHighlightGroup } from "@/components/ui/sliding-highlight";
+import { SlidingToggleButtonGroup } from "@/components/ui/toggle-group";
 import type { useI18n } from "@/contexts/I18nContext";
+import { useI18n as useUiLocale } from "@/contexts/I18nContext";
 import ExtensionManager from "../ExtensionManager";
+import type { useVideoEditorPresets } from "../presets/useVideoEditorPresets";
 import { SettingsPanel } from "../SettingsPanel";
 import type { EditorEffectSection } from "../types";
+import { EditorPresetMenu } from "./EditorPresetMenu";
+
+function IconRailTooltip({ label, children }: { label: string; children: ReactNode }) {
+	const [open, setOpen] = useState(false);
+	const triggerRef = useRef<HTMLSpanElement>(null);
+	return (
+		<Tooltip isOpen={open} onOpenChange={setOpen}>
+			<span
+				ref={triggerRef}
+				className="inline-flex"
+				onMouseEnter={() => setOpen(true)}
+				onMouseLeave={() => setOpen(false)}
+				onFocus={(event) => {
+					if (event.target.matches(":focus-visible")) setOpen(true);
+				}}
+				onBlur={() => setOpen(false)}
+				onPointerDown={() => setOpen(false)}
+			>
+				{children}
+			</span>
+			<Tooltip.Content triggerRef={triggerRef} placement="right" offset={8} className="z-50">
+				{label}
+			</Tooltip.Content>
+		</Tooltip>
+	);
+}
 
 type Props = {
 	panelContent?: ReactNode;
+	presets: ReturnType<typeof useVideoEditorPresets>;
 	t: ReturnType<typeof useI18n>["t"];
 	activeSection: EditorEffectSection;
 	setActiveSection: (section: EditorEffectSection) => void;
+	onOpenSettings: () => void;
 	settingsPanelProps: ComponentProps<typeof SettingsPanel>;
 };
 
@@ -26,11 +51,17 @@ export function EditorSidebar({
 	t,
 	activeSection,
 	setActiveSection,
+	onOpenSettings,
 	settingsPanelProps,
 	panelContent,
+	presets,
 }: Props) {
+	const { t: uiText } = useUiLocale();
 	const [advancedSections, setAdvancedSections] = useState<Record<string, boolean>>({});
 	const advanced = advancedSections[activeSection] ?? false;
+	const selectedAnnotation = settingsPanelProps.annotationRegions?.find(
+		(region) => region.id === settingsPanelProps.selectedAnnotationId,
+	);
 	const hasAdvanced =
 		!settingsPanelProps.selectedAnnotationId &&
 		["scene", "frame", "crop", "cursor", "webcam", "captions", "settings", "zoom"].includes(
@@ -50,11 +81,6 @@ export function EditorSidebar({
 				label: t("settings.sections.captions", "Captions"),
 				icon: ClosedCaptioning,
 			},
-			{
-				id: "settings" as const,
-				label: t("settings.sections.settings", "Settings"),
-				icon: Gear,
-			},
 		],
 		[t],
 	);
@@ -64,7 +90,8 @@ export function EditorSidebar({
 				aria-label={t("settings.sections.title", "Editor tools")}
 				className="flex w-16 shrink-0 flex-col items-center gap-3 py-2.5"
 			>
-				<ToggleButtonGroup
+				<SlidingToggleButtonGroup
+					previewSelection
 					orientation="vertical"
 					isDetached
 					className="w-full items-center gap-2"
@@ -77,7 +104,7 @@ export function EditorSidebar({
 					}}
 				>
 					{sections.map((section) => (
-						<Tooltip key={section.id}>
+						<IconRailTooltip key={section.id} label={section.label}>
 							<ToggleButton
 								id={section.id}
 								variant="ghost"
@@ -93,22 +120,42 @@ export function EditorSidebar({
 									className="size-5"
 								/>
 							</ToggleButton>
-							<Tooltip.Content placement="right">{section.label}</Tooltip.Content>
-						</Tooltip>
+						</IconRailTooltip>
 					))}
-				</ToggleButtonGroup>
+				</SlidingToggleButtonGroup>
+				<SlidingHighlightGroup
+					items="button.button--ghost"
+					className="mt-auto flex flex-col items-center gap-2"
+				>
+					<IconRailTooltip label={t("editor.presets.label", "Presets")}>
+						<EditorPresetMenu t={t} presets={presets} />
+					</IconRailTooltip>
+					<Separator className="w-5" />
+					<IconRailTooltip label={uiText("ui.settings")}>
+						<Button
+							variant="ghost"
+							isIconOnly
+							aria-label={uiText("ui.settings")}
+							onPress={onOpenSettings}
+						>
+							<Gear weight="fill" className="size-5" aria-hidden="true" />
+						</Button>
+					</IconRailTooltip>
+				</SlidingHighlightGroup>
 			</nav>
 			<aside
-				aria-label={panelContent ? "Clips" : undefined}
+				aria-label={panelContent ? uiText("ui.clips") : undefined}
 				className="editor-inspector [--text-sm:0.8125rem] [--text-base:0.8125rem] flex w-[320px] min-h-0 flex-col"
 			>
-				<Card className="min-h-0 flex-1 gap-0 overflow-hidden p-0">
+				<Card className="app-frame-surface min-h-0 flex-1 gap-0 overflow-hidden rounded-3xl bg-surface p-0 shadow-sm">
 					{panelContent ?? (
 						<>
 							<header className="flex min-h-14 shrink-0 items-center justify-between gap-3 px-5 py-3">
 								<Card.Title className="text-[14px]">
 									{settingsPanelProps.selectedAnnotationId
-										? t("timeline.annotation.label", "Annotation")
+										? selectedAnnotation?.type === "blur"
+											? uiText("editing.mask", "Mask")
+											: t("timeline.annotation.label", "Annotation")
 										: (sections.find((section) => section.id === activeSection)
 												?.label ??
 											t(
@@ -127,10 +174,12 @@ export function EditorSidebar({
 												[activeSection]: value,
 											}))
 										}
-										aria-label="Advanced settings"
+										aria-label={uiText("ui.advancedSettings")}
 									>
 										<Switch.Content>
-											<Label className="text-xs">Advanced</Label>
+											<Label className="text-xs">
+												{uiText("ui.advanced")}
+											</Label>
 											<Switch.Control>
 												<Switch.Thumb />
 											</Switch.Control>

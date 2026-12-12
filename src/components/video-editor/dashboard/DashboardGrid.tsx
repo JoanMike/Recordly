@@ -1,20 +1,26 @@
-import { LibrarySkeleton } from "./LibrarySkeleton";
-import { RecordNewButton } from "./RecordNewButton";
-import { RawPreview } from "./RawRecordings";
-import { ImageSquare } from "@/components/ui/icons";
-
+import { useRef } from "react";
+import { ErrorReportButton } from "@/components/feedback/ErrorReportButton";
+import { LocalizedError } from "@/components/feedback/LocalizedError";
 import { Button } from "@/components/ui/button";
-
+import { ImageSquare } from "@/components/ui/icons";
+import { useI18n as useUiLocale } from "@/contexts/I18nContext";
+import { errorSourceName, projectLoadError } from "../project/projectLoadError";
+import { useScrollFade } from "../settings/useScrollFade";
 import { DashboardSettings } from "./DashboardSettings";
-
+import { LibrarySkeleton } from "./LibrarySkeleton";
 import { ProjectCard } from "./ProjectCard";
+import { RawPreview } from "./RawRecordings";
+import { RecordNewButton } from "./RecordNewButton";
 import type { DashboardProps } from "./types";
 
 import type { DashboardModel } from "./useDashboardModel";
 
 export function DashboardGrid({
 	onImportFile,
+	initialLibraryLoading,
 	loading,
+	libraryError,
+	onRetryLibraryLoad,
 	isRaw,
 	rawPreview,
 	setRawPreview,
@@ -22,7 +28,13 @@ export function DashboardGrid({
 	rawError,
 	refreshRaw,
 	error,
+	errorSource,
+	errorRecordingSource,
+	onLocateRecording,
+	locatingRecording,
 	section,
+	settingsCategory,
+	settingsRequest,
 	accountLabel,
 	onShareProject,
 	visible,
@@ -35,14 +47,18 @@ export function DashboardGrid({
 	assignFolder,
 	selected,
 	openEntry,
-	query,
 	hasActiveFilters,
-	setQuery,
+	hasContentFilters,
+	activeFolder,
+	clearFilters,
 	run,
 	deleteEntries,
 }: Pick<
 	DashboardProps & DashboardModel,
 	| "loading"
+	| "initialLibraryLoading"
+	| "libraryError"
+	| "onRetryLibraryLoad"
 	| "onImportFile"
 	| "isRaw"
 	| "rawPreview"
@@ -51,8 +67,16 @@ export function DashboardGrid({
 	| "rawError"
 	| "refreshRaw"
 	| "error"
+	| "errorSource"
+	| "errorRecordingSource"
+	| "onLocateRecording"
+	| "locatingRecording"
 	| "section"
+	| "setSection"
+	| "settingsCategory"
+	| "settingsRequest"
 	| "accountLabel"
+	| "accountId"
 	| "authToken"
 	| "onSignIn"
 	| "onShareProject"
@@ -66,28 +90,115 @@ export function DashboardGrid({
 	| "assignFolder"
 	| "selected"
 	| "openEntry"
-	| "query"
 	| "hasActiveFilters"
-	| "setQuery"
+	| "hasContentFilters"
+	| "activeFolder"
+	| "clearFilters"
 	| "deleteEntries"
 	| "run"
 >) {
+	const { t: uiText } = useUiLocale();
+	const scrollRef = useRef<HTMLElement>(null);
+	const scrollFade = useScrollFade(scrollRef, section);
+	const showLibrarySkeleton = isRaw ? rawLoading && !visible.length : initialLibraryLoading;
 	return (
 		<>
-			<main className="custom-scrollbar min-h-0 flex-1 overflow-y-auto px-7 pb-10 lg:px-10">
+			<main
+				ref={scrollRef}
+				data-scroll-shadow-mode={section === "settings" ? undefined : scrollFade}
+				className={
+					section === "settings"
+						? "dashboard-settings-page flex min-h-0 flex-1 flex-col overflow-hidden px-7 lg:px-10"
+						: "custom-scrollbar scroll-shadow scroll-shadow--vertical scroll-shadow--fade [--scroll-shadow-size:24px] min-h-0 flex-1 overflow-y-auto px-7 pb-10 lg:px-10"
+				}
+			>
 				{error && (
-					<p role="alert" className="mb-4 text-sm text-danger">
-						{error}
-					</p>
+					<div className="mb-4 rounded-xl border border-danger/20 bg-danger/5 p-4 text-sm">
+						<p role="alert" className="text-danger">
+							{projectLoadError(error).title}
+							{errorSource ? `: ${errorSourceName(errorSource)}` : ""}
+						</p>
+						<p className="mt-2 text-muted-foreground">
+							{projectLoadError(error).description}
+						</p>
+						{errorRecordingSource && errorRecordingSource !== errorSource && (
+							<p className="mt-2 select-text break-words text-muted-foreground">
+								{uiText("ui.recordingSource", "Recording: {{name}}", {
+									name: errorSourceName(errorRecordingSource),
+								})}
+							</p>
+						)}
+						<div className="mt-3 flex flex-wrap items-center gap-2">
+							{onLocateRecording && (
+								<Button
+									variant="secondary"
+									size="sm"
+									onClick={onLocateRecording}
+									disabled={locatingRecording}
+								>
+									{uiText("notifications.locateRecording", "Locate recording")}
+								</Button>
+							)}
+							<ErrorReportButton error={error} context="project-load" />
+						</div>
+						<details className="mt-2 text-muted-foreground">
+							<summary className="cursor-pointer">{uiText("ui.showDetails")}</summary>
+							<p className="mt-2 break-words">{error}</p>
+						</details>
+					</div>
+				)}
+				{isRaw && rawError && section !== "settings" && section !== "shared" && (
+					<div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-danger/20 bg-danger/5 p-4">
+						<p role="alert" className="text-sm text-danger">
+							<LocalizedError error={rawError} />{" "}
+							<ErrorReportButton error={rawError} context="raw-library" />
+						</p>
+						<Button
+							variant="secondary"
+							disabled={rawLoading}
+							onClick={() => void refreshRaw()}
+						>
+							{rawLoading ? uiText("ui.retrying") : uiText("ui.retryLoadingRawFiles")}
+						</Button>
+					</div>
+				)}
+				{!isRaw && libraryError && section !== "settings" && section !== "shared" && (
+					<div className="mb-4 flex items-start justify-between gap-3 rounded-xl border border-danger/20 bg-danger/5 p-4">
+						<div role="alert" className="min-w-0 text-sm text-danger">
+							<LocalizedError
+								error={libraryError}
+								summary={uiText("ui.couldNotLoadProjects")}
+							/>
+							<ErrorReportButton error={libraryError} context="project-library" />
+						</div>
+						{onRetryLibraryLoad && (
+							<Button
+								variant="secondary"
+								disabled={loading}
+								onClick={() => void onRetryLibraryLoad()}
+							>
+								{loading
+									? uiText("ui.retrying")
+									: uiText("ui.retryLoadingProjects")}
+							</Button>
+						)}
+					</div>
+				)}
+				{section === "projects" && !hasActiveFilters && (
+					<h2 className="mb-4 text-lg font-medium text-foreground">{uiText("ui.all")}</h2>
 				)}
 				{section === "settings" ? (
-					<DashboardSettings onImportFile={onImportFile} />
-				) : (isRaw ? rawLoading : loading) ? (
+					<DashboardSettings
+						key={settingsRequest}
+						initialCategory={settingsCategory}
+						onImportFile={onImportFile}
+					/>
+				) : showLibrarySkeleton ? (
 					<LibrarySkeleton />
 				) : visible.length ? (
 					<ul
-						aria-label={isRaw ? "Raw files" : "Your projects"}
-						className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-x-7 gap-y-10 lg:gap-x-9"
+						aria-label={isRaw ? uiText("ui.rawFiles") : uiText("ui.yourProjects")}
+						className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] min-[1440px]:grid-cols-4 gap-x-7 gap-y-10 pt-2 lg:gap-x-9"
 					>
 						{visible.map((entry) => (
 							<ProjectCard
@@ -111,37 +222,58 @@ export function DashboardGrid({
 							/>
 						))}
 					</ul>
-				) : (
-					<div className="flex h-64 flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
-						{!isRaw && !hasActiveFilters ? (
-							<span aria-hidden="true" className="text-4xl">
-								🦗
-							</span>
-						) : (
-							<ImageSquare weight="fill" className="size-8 opacity-30" />
-						)}
-						<p>
-							{isRaw
-								? rawLoading
-									? "Loading recordings…"
-									: rawError ||
-										(hasActiveFilters
-											? "No matching raw files"
-											: "No raw recordings yet")
-								: hasActiveFilters
-									? "No matching projects"
-									: "It's looking empty in here..."}
+				) : (isRaw ? rawError : error || libraryError) ? null : (
+					<div className="flex min-h-64 flex-col items-center justify-center gap-3 py-8 text-center text-sm text-muted-foreground">
+						<ImageSquare
+							aria-hidden="true"
+							weight="fill"
+							className="size-8 opacity-30"
+						/>
+						<h2 className="text-base font-medium text-foreground">
+							{hasContentFilters
+								? isRaw
+									? uiText("ui.noMatchingRawFiles")
+									: uiText("ui.noMatchingProjects")
+								: activeFolder
+									? uiText("ui.thisFolderIsEmpty")
+									: isRaw
+										? uiText("ui.noRawRecordingsYet")
+										: uiText("ui.noProjectsYet")}
+						</h2>
+						<p className="max-w-md">
+							{hasContentFilters
+								? uiText("ui.tryADifferentSearchOrClearFiltersTo")
+								: activeFolder
+									? uiText("ui.addFilesToFolder", undefined, {
+											name: activeFolder.name,
+										})
+									: isRaw
+										? uiText("ui.startARecordingToKeepTheOriginalScreen")
+										: uiText("ui.recordYourFirstVideoOrImportAnExisting")}
 						</p>
-						{!isRaw && !hasActiveFilters && (
-							<RecordNewButton busy={busy} run={run} first className="mt-2" />
-						)}
-						{isRaw && rawError && (
-							<Button onClick={() => void refreshRaw()}>Retry</Button>
-						)}
-						{query && (
-							<Button variant="ghost" size="sm" onClick={() => setQuery("")}>
-								Clear search
+						{hasContentFilters ? (
+							<Button variant="secondary" onClick={clearFilters}>
+								{uiText("ui.clearFilters")}
 							</Button>
+						) : activeFolder ? (
+							<Button variant="secondary" onClick={clearFilters}>
+								{isRaw
+									? uiText("ui.viewAllRawFiles")
+									: uiText("ui.viewAllProjects")}
+							</Button>
+						) : (
+							<div className="mt-2 flex flex-wrap justify-center gap-2">
+								<RecordNewButton busy={busy} run={run} first={!isRaw} />
+								{!isRaw && (
+									<Button
+										variant="secondary"
+										disabled={busy}
+										onClick={() => void run(onImportFile)}
+									>
+										{uiText("ui.importVideo")}
+									</Button>
+								)}
+							</div>
 						)}
 					</div>
 				)}

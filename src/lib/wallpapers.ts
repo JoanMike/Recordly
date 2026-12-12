@@ -1,3 +1,5 @@
+import { DESKTOP_WALLPAPER, getDesktopWallpaperPath } from "./desktopWallpaper";
+
 export interface BuiltInWallpaper {
 	id: string;
 	label: string;
@@ -9,29 +11,28 @@ const IMAGE_FILE_PATTERN = /\.(avif|gif|jpe?g|png|svg|webp)$/i;
 const VIDEO_FILE_PATTERN = /\.(avi|m4v|mkv|mov|mp4|webm)$/i;
 
 export const BUILT_IN_WALLPAPERS: BuiltInWallpaper[] = [
+	createWallpaperEntry("golden-gate-day-no-vignette.webp", "Golden Gate Day"),
+	createWallpaperEntry("windows-11-bloom.webp", "Windows 11 Bloom"),
 	createWallpaperEntry("tahoe-light.webp", "Tahoe Light"),
 	createWallpaperEntry("tahoe-dark.webp", "Tahoe Dark"),
-	createWallpaperEntry("midnight-8.webp", "Midnight 8"),
+	createWallpaperEntry("macos-hello-black.webp", "macOS Hello Black"),
 	createWallpaperEntry("ipad-17-dark.webp", "iPad 17 Dark"),
-	createWallpaperEntry("ipad-17-light.webp", "iPad 17 Light"),
+	createWallpaperEntry("recordly-hero.webp", "RecordlyBlue"),
 	createWallpaperEntry("sequoia-blue.webp", "Sequoia Blue"),
 	createWallpaperEntry("sequoia-blue-orange.webp", "Sequoia Blue Orange"),
 	createWallpaperEntry("ventura.webp", "Ventura"),
 	createWallpaperEntry("sonoma-clouds.webp", "Sonoma Clouds"),
 	createWallpaperEntry("sonoma-light.webp", "Sonoma Light"),
 	createWallpaperEntry("sonoma-dark.webp", "Sonoma Dark"),
-	createWallpaperEntry("glassmorphism-3.webp", "Glassmorphism 3"),
 	createWallpaperEntry("glassmorphism-4.webp", "Glassmorphism 4"),
 	createWallpaperEntry("energy-19.webp", "Energy 19"),
 	createWallpaperEntry("wallpaper3.webp", "Wallpaper 3"),
 	createWallpaperEntry("wallpaper4.webp", "Wallpaper 4"),
-	createWallpaperEntry("cityscape.webp", "Cityscape"),
 	createWallpaperEntry("levels.webp", "Levels"),
 	createWallpaperEntry("wallpaper10.webp", "Wallpaper 10"),
 	createWallpaperEntry("ventura-dark.webp", "Ventura Dark"),
 	createWallpaperEntry("sonoma-evening.webp", "Sonoma Evening"),
 	createWallpaperEntry("sonoma-horizon.webp", "Sonoma Horizon"),
-	createWallpaperEntry("iridescent-9.webp", "Iridescent 9"),
 	createWallpaperEntry("energy-17.webp", "Energy 17"),
 	createWallpaperEntry("wispysky.mp4", "Wispy Sky"),
 ];
@@ -80,9 +81,9 @@ export async function resolveAvailableWallpaperPath(wallpaper: string): Promise<
 		if (result.files.includes(bundledFileName)) {
 			return wallpaper;
 		}
-		// Migrate legacy .jpg/.jpeg bundled wallpaper paths saved in older projects to .webp.
-		if (/\.jpe?g$/i.test(bundledFileName)) {
-			const webpFileName = bundledFileName.replace(/\.jpe?g$/i, ".webp");
+		// Migrate legacy .jpg/.jpeg/.png bundled wallpaper paths saved in older projects to .webp.
+		if (/\.(jpe?g|png)$/i.test(bundledFileName)) {
+			const webpFileName = bundledFileName.replace(/\.(jpe?g|png)$/i, ".webp");
 			if (result.files.includes(webpFileName)) {
 				return `/wallpapers/${encodeURIComponent(webpFileName)}`;
 			}
@@ -136,7 +137,7 @@ function createWallpaperEntry(
 	};
 }
 
-export async function getAvailableWallpapers(): Promise<BuiltInWallpaper[]> {
+async function getAvailableBuiltInWallpapers(): Promise<BuiltInWallpaper[]> {
 	const fallbackWallpapers = BUILT_IN_WALLPAPERS;
 
 	if (typeof window === "undefined" || !window.electronAPI?.listAssetDirectory) {
@@ -168,4 +169,22 @@ export async function getAvailableWallpapers(): Promise<BuiltInWallpaper[]> {
 	} catch {
 		return fallbackWallpapers;
 	}
+}
+
+export async function getAvailableWallpapers(): Promise<BuiltInWallpaper[]> {
+	const [wallpapers, desktopPath] = await Promise.all([
+		getAvailableBuiltInWallpapers(),
+		getDesktopWallpaperPath(),
+	]);
+	return desktopPath
+		? [
+				{
+					id: DESKTOP_WALLPAPER,
+					label: "Desktop wallpaper",
+					relativePath: desktopPath,
+					publicPath: desktopPath,
+				},
+				...wallpapers,
+			]
+		: wallpapers;
 }

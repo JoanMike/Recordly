@@ -1,13 +1,14 @@
 #include <windows.h>
 #include <dwmapi.h>
+#include <cstdint>
 #include <cstdio>
 #include <iostream>
+#include <iomanip>
 #include <string>
 #include <thread>
 #include <atomic>
 #include <unordered_map>
-#include <cstdint>
-#include <vector>
+#include <unordered_set>
 
 static std::atomic<bool> g_running{true};
 
@@ -22,112 +23,127 @@ static void stdinListener() {
     g_running.store(false);
 }
 
-static HWND parseWindowHandleArgument(int argc, char* argv[]) {
-    static const std::string prefix = "--window=";
-
-    for (int index = 1; index < argc; ++index) {
-        const std::string argument = argv[index];
-        if (argument.rfind(prefix, 0) != 0) {
-            continue;
-        }
-
-        try {
-            const auto rawHandle = static_cast<intptr_t>(std::stoll(argument.substr(prefix.size())));
-            return reinterpret_cast<HWND>(rawHandle);
-        } catch (...) {
-            return nullptr;
-        }
-    }
-
-    return nullptr;
+static bool windowBounds(HWND window, RECT& rect) {
+    if (!IsWindowVisible(window) || IsIconic(window)) return false;
+    if (DwmGetWindowAttribute(window, DWMWA_EXTENDED_FRAME_BOUNDS, &rect, sizeof(rect)) != S_OK &&
+        !GetWindowRect(window, &rect)) return false;
+    return rect.right > rect.left && rect.bottom > rect.top;
 }
 
-// DWM extended frame bounds match the rect the WGC helper crops to, so the
-// cursor overlay and the recorded video agree on the same coordinate space.
-static bool queryWindowBounds(HWND hwnd, RECT& rect) {
-    if (!hwnd || !IsWindow(hwnd)) {
-        return false;
-    }
-
-    if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &rect, sizeof(rect)))) {
-        return true;
-    }
-
-    return GetWindowRect(hwnd, &rect) != FALSE;
+// WS_EX_TRANSPARENT alone controls paint order. Layered windows with both
+// styles pass mouse input through to the windows underneath.
+static bool isClickThroughWindow(HWND window) {
+    constexpr LONG_PTR clickThroughStyles = WS_EX_LAYERED | WS_EX_TRANSPARENT;
+    return (GetWindowLongPtrW(window, GWL_EXSTYLE) & clickThroughStyles) == clickThroughStyles;
 }
 
-// The capture picker used to shell out to PowerShell with an inline Add-Type,
-// which pays a ~500 ms C# compile on every open. This mode enumerates the same
-// windows in-process so the picker can list them instantly.
-static BOOL CALLBACK collectWindow(HWND hwnd, LPARAM lParam) {
-    auto* list = reinterpret_cast<std::vector<std::pair<HWND, RECT>>*>(lParam);
-
-    if (!IsWindowVisible(hwnd) || IsIconic(hwnd)) {
-        return TRUE;
-    }
-
-    const LONG exStyle = GetWindowLongW(hwnd, GWL_EXSTYLE);
-    // Click-through overlays and tool windows (cursor overlays, HUDs) cover the
-    // screen and would win the hit-test, so they are never picker candidates.
-    if ((exStyle & WS_EX_TRANSPARENT) != 0 || (exStyle & WS_EX_TOOLWINDOW) != 0) {
-        return TRUE;
-    }
-
-    BOOL cloaked = FALSE;
-    if (SUCCEEDED(DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked) {
-        return TRUE;
-    }
-
-    RECT bounds{};
-    if (!queryWindowBounds(hwnd, bounds)) {
-        return TRUE;
-    }
-    if (bounds.right <= bounds.left || bounds.bottom <= bounds.top) {
-        return TRUE;
-    }
-
-    list->emplace_back(hwnd, bounds);
-    return TRUE;
+static bool isPickableWindow(HWND window) {
+    if (isClickThroughWindow(window)) return false;
+    DWORD cloaked = 0;
+    if (DwmGetWindowAttribute(window, DWMWA_CLOAKED, &cloaked, sizeof(cloaked)) == S_OK &&
+        cloaked != 0) return false;
+    return true;
 }
 
-static void printWindowList() {
-    std::vector<std::pair<HWND, RECT>> windows;
-    EnumWindows(collectWindow, reinterpret_cast<LPARAM>(&windows));
-
-    std::cout << "[";
-    for (size_t index = 0; index < windows.size(); ++index) {
-        const RECT& bounds = windows[index].second;
-        if (index > 0) {
-            std::cout << ",";
-        }
-        std::cout << "{\"id\":" << reinterpret_cast<intptr_t>(windows[index].first)
-                  << ",\"x\":" << bounds.left
-                  << ",\"y\":" << bounds.top
-                  << ",\"width\":" << (bounds.right - bounds.left)
-                  << ",\"height\":" << (bounds.bottom - bounds.top) << "}";
-    }
-    std::cout << "]" << std::endl;
+static void printBounds(const RECT& rect) {
+    std::cout << "\"x\":" << rect.left << ",\"y\":" << rect.top
+              << ",\"width\":" << rect.right - rect.left
+              << ",\"height\":" << rect.bottom - rect.top;
 }
 
-static bool sameRect(const RECT& left, const RECT& right) {
-    return left.left == right.left && left.top == right.top &&
-        left.right == right.right && left.bottom == right.bottom;
+static bool sameRect(const RECT& a, const RECT& b) {
+    return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
 }
 
 int main(int argc, char* argv[]) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    HWND windowHandle = nullptr;
 
-    // Report bounds in physical pixels, matching the native capture helper.
-    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-
-    for (int index = 1; index < argc; ++index) {
-        if (std::string(argv[index]) == "--list-windows") {
-            printWindowList();
+    if (argc > 1) {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        const std::string command = argv[1];
+        if (command.rfind("--window=", 0) == 0 && argc == 2) {
+            try {
+                const std::string raw = command.substr(9);
+                size_t consumed = 0;
+                const auto handle = std::stoull(raw, &consumed);
+                if (consumed == raw.size() && handle != 0) {
+                    windowHandle = reinterpret_cast<HWND>(static_cast<uintptr_t>(handle));
+                }
+            } catch (...) {
+                windowHandle = nullptr;
+            }
+        } else {
+        if (command == "--desktop-wallpaper" && argc == 2) {
+            wchar_t wallpaper[32768]{};
+            if (!SystemParametersInfoW(SPI_GETDESKWALLPAPER, 32768, wallpaper, 0)) return 1;
+            const int length = lstrlenW(wallpaper);
+            if (length == 0) {
+                std::cout << "\"\"\n";
+                return 0;
+            }
+            const int bytes = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wallpaper,
+                length, nullptr, 0, nullptr, nullptr);
+            if (bytes <= 0) return 1;
+            std::string utf8(bytes, '\0');
+            if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wallpaper,
+                length, utf8.data(), bytes, nullptr, nullptr)) return 1;
+            std::cout << std::quoted(utf8) << '\n';
             return 0;
         }
+        if (command == "--window-bounds" && argc == 3) {
+            try {
+                size_t consumed = 0;
+                const auto handle = std::stoull(argv[2], &consumed);
+                if (consumed != std::string(argv[2]).size() || handle == 0) return 1;
+                RECT rect{};
+                if (!windowBounds(reinterpret_cast<HWND>(static_cast<uintptr_t>(handle)), rect)) {
+                    std::cout << "null\n";
+                } else {
+                    std::cout << '{'; printBounds(rect); std::cout << "}\n";
+                }
+                return 0;
+            } catch (...) { return 1; }
+        }
+        // Top-level windows that clicks pass straight through. The source list drops
+        // them: they are overlays (GPU vendors, PowerToys, call banners), not apps.
+        if (command == "--list-click-through-windows" && argc == 2) {
+            std::unordered_set<HWND> seen;
+            bool first = true;
+            std::cout << '[';
+            for (HWND window = GetTopWindow(nullptr); window && seen.insert(window).second;
+                 window = GetWindow(window, GW_HWNDNEXT)) {
+                if (!IsWindowVisible(window)) continue;
+                if (!isClickThroughWindow(window)) continue;
+                if (!first) std::cout << ',';
+                first = false;
+                std::cout << reinterpret_cast<uintptr_t>(window);
+            }
+            std::cout << "]\n";
+            return 0;
+        }
+        if (command == "--list-windows" && argc == 2) {
+            std::unordered_set<HWND> seen;
+            bool first = true;
+            std::cout << '[';
+            for (HWND window = GetTopWindow(nullptr); window && seen.insert(window).second;
+                 window = GetWindow(window, GW_HWNDNEXT)) {
+                RECT rect{};
+                if (!windowBounds(window, rect) || !isPickableWindow(window)) continue;
+                DWORD ownerPid = 0;
+                GetWindowThreadProcessId(window, &ownerPid);
+                if (!first) std::cout << ',';
+                first = false;
+                std::cout << "{\"id\":" << reinterpret_cast<uintptr_t>(window)
+                          << ",\"ownerPid\":" << ownerPid << ',';
+                printBounds(rect); std::cout << '}';
+            }
+            std::cout << "]\n";
+            return 0;
+        }
+        return 1;
+        }
     }
-
-    const HWND windowHandle = parseWindowHandleArgument(argc, argv);
 
     std::unordered_map<HCURSOR, std::string> cursorMap;
     cursorMap[LoadCursor(NULL, IDC_ARROW)]    = "arrow";
@@ -137,7 +153,9 @@ int main(int argc, char* argv[]) {
     cursorMap[LoadCursor(NULL, IDC_NO)]       = "not-allowed";
     cursorMap[LoadCursor(NULL, IDC_SIZEWE)]   = "resize-ew";
     cursorMap[LoadCursor(NULL, IDC_SIZENS)]   = "resize-ns";
-    cursorMap[LoadCursor(NULL, IDC_SIZEALL)]  = "open-hand";
+    cursorMap[LoadCursor(NULL, IDC_SIZEALL)]  = "move";
+    cursorMap[LoadCursor(NULL, IDC_SIZENWSE)] = "resize-nwse";
+    cursorMap[LoadCursor(NULL, IDC_SIZENESW)] = "resize-nesw";
     cursorMap[LoadCursor(NULL, IDC_WAIT)]     = "arrow";
     cursorMap[LoadCursor(NULL, IDC_APPSTARTING)] = "arrow";
 
@@ -165,7 +183,7 @@ int main(int argc, char* argv[]) {
 
         if (windowHandle) {
             RECT bounds{};
-            if (queryWindowBounds(windowHandle, bounds)) {
+            if (windowBounds(windowHandle, bounds)) {
                 if (!hasReportedBounds || !sameRect(bounds, lastBounds)) {
                     lastBounds = bounds;
                     hasReportedBounds = true;

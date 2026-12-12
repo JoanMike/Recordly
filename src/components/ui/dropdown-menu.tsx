@@ -1,5 +1,15 @@
-import { Dropdown, Label, Separator, Kbd } from "@heroui/react";
+import { Dropdown, Kbd, Label, Separator } from "@heroui/react";
 import { type ComponentProps, type ReactNode } from "react";
+import { useScopedT } from "@/contexts/I18nContext";
+import { SlidingHighlightGroup } from "./sliding-highlight";
+
+export function SlidingDropdownMenu(props: ComponentProps<typeof Dropdown.Menu>) {
+	return (
+		<SlidingHighlightGroup items='[data-slot="menu-item"]'>
+			<Dropdown.Menu {...props} />
+		</SlidingHighlightGroup>
+	);
+}
 export function DropdownMenu({
 	open,
 	modal: _modal,
@@ -19,13 +29,14 @@ export function DropdownMenuContent({
 	align?: "start" | "end" | "center";
 	sideOffset?: number;
 }) {
+	const t = useScopedT("capture");
 	return (
 		<Dropdown.Popover
 			{...props}
 			placement={align === "center" ? "bottom" : `bottom ${align}`}
 			offset={sideOffset}
 		>
-			<Dropdown.Menu aria-label="Actions">{children}</Dropdown.Menu>
+			<SlidingDropdownMenu aria-label={t("actions")}>{children}</SlidingDropdownMenu>
 		</Dropdown.Popover>
 	);
 }
@@ -41,13 +52,14 @@ export function DropdownMenuItem({
 	onSelect?: (event: Event) => void;
 	disabled?: boolean;
 }) {
+	const t = useScopedT("capture");
 	return (
 		<Dropdown.Item
 			{...props}
 			isDisabled={disabled}
 			textValue={
 				props.textValue ??
-				(typeof children === "string" ? children : String(props.id ?? "Action"))
+				(typeof children === "string" ? children : String(props.id ?? t("action")))
 			}
 			onAction={() => {
 				onSelect?.(new Event("select"));

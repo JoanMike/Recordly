@@ -1,5 +1,14 @@
 import { Tag, TagGroup } from "@heroui/react";
 import type { ComponentProps, ReactNode } from "react";
+import { SlidingHighlightGroup } from "./sliding-highlight";
+
+export function SlidingTagList(props: ComponentProps<typeof TagGroup.List>) {
+	return (
+		<SlidingHighlightGroup items=".tag" selection>
+			<TagGroup.List {...props} />
+		</SlidingHighlightGroup>
+	);
+}
 
 /** Mutually exclusive settings, with HeroUI's keyboard-accessible tag selection. */
 export function ChoiceGroup({
@@ -7,12 +16,14 @@ export function ChoiceGroup({
 	onValueChange,
 	children,
 	className,
+	allowDeselect = false,
 	...props
 }: {
 	value?: string;
 	onValueChange?: (value: string) => void;
 	children: ReactNode;
 	className?: string;
+	allowDeselect?: boolean;
 	type?: "single";
 	size?: "sm" | "md" | "lg";
 	fullWidth?: boolean;
@@ -23,18 +34,19 @@ export function ChoiceGroup({
 			size={props.size ?? "md"}
 			aria-label={props["aria-label"]}
 			selectionMode="single"
-			disallowEmptySelection
+			disallowEmptySelection={!allowDeselect}
 			selectedKeys={value ? [value] : []}
 			onSelectionChange={(keys) => {
 				if (keys !== "all") {
 					const key = Array.from(keys)[0];
 					if (key !== undefined) onValueChange?.(String(key));
+					else if (allowDeselect) onValueChange?.("");
 				}
 			}}
 		>
-			<TagGroup.List className={className ?? "flex flex-wrap gap-2"}>
+			<SlidingTagList className={className ?? "flex flex-wrap gap-2"}>
 				{children}
-			</TagGroup.List>
+			</SlidingTagList>
 		</TagGroup>
 	);
 }

@@ -62,6 +62,7 @@ interface UpdateStatusSummary {
 	status: "idle" | "checking" | "up-to-date" | "available" | "downloading" | "ready" | "error";
 	currentVersion: string;
 	availableVersion: string | null;
+	progressPercent?: number;
 	detail?: string;
 }
 
@@ -146,6 +147,7 @@ interface RendererNativeStaticLayoutMetrics extends RendererFfmpegAudioMuxMetric
 interface RendererNativeStaticLayoutProgress {
 	sessionId?: string;
 	backend?: RendererNativeStaticLayoutChunkMetric["backend"];
+	nvidiaCudaFailed?: boolean;
 	stage?: "preparing" | "finalizing";
 	elapsedMs?: number;
 	averageFps?: number;
@@ -176,6 +178,7 @@ interface RendererNativeVideoMetadataProbe {
 	streamStartTime?: number;
 	streamDuration?: number;
 	frameRate: number;
+	frameRateSource?: "metadata" | "fallback";
 	codec: string;
 	hasAudio: boolean;
 	audioCodec?: string;
@@ -193,6 +196,18 @@ interface RendererNativeExportCapabilities {
 		explicitDisabled: boolean;
 		userOptInRequired: boolean;
 	};
+}
+
+interface RendererExportRuntimeInfo {
+	appVersion: string;
+	platform: NodeJS.Platform;
+	/** Architecture of the Electron process, including translated builds. */
+	arch: string;
+	/** Native host OS product version from Electron, when available. */
+	osVersion?: string;
+	/** Kernel release from node:os, distinct from macOS product version. */
+	kernelRelease: string;
+	versions: { electron?: string; chromium?: string; node?: string; v8?: string };
 }
 
 interface RendererExportHardwareInfo {
@@ -218,14 +233,20 @@ interface RendererExportHardwareInfo {
 
 interface Window {
 	electronAPI: {
+		setAppLocale: (locale: string) => Promise<boolean>;
+		optimizeGif: (
+			requestId: string,
+			data: ArrayBuffer,
+		) => Promise<{ success: boolean; data?: Uint8Array; error?: string }>;
+		cancelGifOptimization: (requestId: string) => Promise<{ success: boolean }>;
+		writeClipboardText: (text: string) => Promise<{ success: boolean }>;
+		authStorageAvailable: () => Promise<boolean>;
+		authStorageMigrate: (items: Record<string, string>) => Promise<void>;
+		authStorageGetItem: (key: string) => Promise<string | null>;
+		authStorageSetItem: (key: string, value: string) => Promise<void | false>;
+		authStorageRemoveItem: (key: string) => Promise<void>;
 		hudOverlaySetIgnoreMouse: (ignore: boolean) => void;
-		hudOverlaySetDragging: (dragging: boolean) => void;
-		hudOverlaySetInteractiveBounds: (
-			bounds:
-				| { x: number; y: number; width: number; height: number }
-				| Array<{ x: number; y: number; width: number; height: number }>
-				| null,
-		) => void;
+		hudOverlaySetPopoverOpen: (open: boolean) => void;
 		hudOverlaySetSourceSelectionActive: (active: boolean) => void;
 		hudOverlayDrag: (phase: "start" | "move" | "end", screenX: number, screenY: number) => void;
 		hudOverlayHide: () => void;
@@ -234,10 +255,21 @@ interface Window {
 		onEditorModeChanged: (callback: (inEditor: boolean) => void) => () => void;
 		hudOverlayRendererReady: () => void;
 		hudOverlaySetWebcamPreviewVisible: (visible: boolean) => void;
+		hudOverlaySetInteractiveBounds: (
+			bounds: Array<{
+				left: number;
+				top: number;
+				right: number;
+				bottom: number;
+				shape?: "ellipse";
+			}> | null,
+			recordingShape?: import("./hudOverlayBounds").HudOverlayRegion[],
+		) => void;
 		getHudOverlayCaptureProtection: () => Promise<{ success: boolean; enabled: boolean }>;
 		getHudOverlayMousePassthroughSupported: () => Promise<{
 			success: boolean;
 			supported: boolean;
+			dragX11Window?: boolean;
 		}>;
 		setHudOverlayCaptureProtection: (
 			enabled: boolean,
@@ -245,8 +277,12 @@ interface Window {
 		getAssetBasePath: () => Promise<string | null>;
 		getSources: (opts: Electron.SourcesOptions) => Promise<ProcessedDesktopSource[]>;
 		showProjectDashboard: () => Promise<void>;
+		openLoadingRecordingEditor: () => Promise<{ success: boolean }>;
+		waitForRecordingEditor: () => Promise<{ error?: string }>;
+		finishRecordingEditor: (error?: string) => Promise<void>;
 		switchToEditor: () => Promise<void>;
 		openSourceSelector: () => Promise<void>;
+		isWaylandScreenCastMissing: () => Promise<boolean>;
 		selectSource: (source: ProcessedDesktopSource) => Promise<ProcessedDesktopSource>;
 		showSourceHighlight: (source: ProcessedDesktopSource) => Promise<{ success: boolean }>;
 		/** Opens the capture picker on every display and resolves when it closes. */
@@ -258,17 +294,28 @@ interface Window {
 			message?: string;
 		}>;
 		completeCapturePick: (pick: CapturePick | null) => Promise<void>;
+		resizeCaptureWindow: (input: {
+			windowId: string;
+			width: number;
+			height: number;
+		}) => Promise<
+			{ success: true; window: CapturePickerWindow } | { success: false; error: string }
+		>;
+		onCapturePickerWindowResized: (
+			callback: (window: CapturePickerWindow) => void,
+		) => () => void;
 		getCapturePickerContext: (displayId: number) => Promise<{
 			displayBounds: CaptureArea | null;
 			lastArea: CaptureArea | null;
 			allowArea: boolean;
-			/** On-screen windows on this display, front to back. */
+			/** Windows across displays, front to back; the picker clips them locally. */
 			windows: CapturePickerWindow[];
 			cursor: { x: number; y: number } | null;
 		}>;
 		/** Reveals the picker window once it has painted its first state. */
 		capturePickerReady: () => void;
 		getSelectedSource: () => Promise<ProcessedDesktopSource | null>;
+		getSelectedWindowIcon: (sourceId: string) => Promise<string | null>;
 		onSelectedSourceChanged: (
 			callback: (source: ProcessedDesktopSource | null) => void,
 		) => () => void;
@@ -279,6 +326,7 @@ interface Window {
 				capturesMicrophone?: boolean;
 				microphoneDeviceId?: string;
 				microphoneLabel?: string;
+				startLinuxCapturePaused?: boolean;
 			},
 		) => Promise<{
 			success: boolean;
@@ -286,8 +334,18 @@ interface Window {
 			message?: string;
 			error?: string;
 			userNotified?: boolean;
+			captureCancelled?: boolean;
+			windowUnavailable?: boolean;
 			microphoneFallbackRequired?: boolean;
+			systemAudioCaptureUnavailable?: boolean;
 		}>;
+		recoverRecordingOwner: () => Promise<void>;
+		reserveRecordingSession: () => Promise<{
+			success: boolean;
+			message: string;
+			token: string;
+		}>;
+		releaseRecordingStartup: (token: string) => void;
 		stopNativeScreenRecording: () => Promise<{
 			success: boolean;
 			path?: string;
@@ -324,6 +382,7 @@ interface Window {
 			message?: string;
 			error?: string;
 		}>;
+		beginWindowsRecordingCursorCapture?: () => Promise<void>;
 		startFfmpegRecording: (
 			source: ProcessedDesktopSource,
 		) => Promise<{ success: boolean; path?: string; message?: string; error?: string }>;
@@ -333,6 +392,34 @@ interface Window {
 			message?: string;
 			error?: string;
 		}>;
+		openRecordingFileStream: (
+			fileName: string,
+			mimeType: string,
+		) => Promise<{
+			success: boolean;
+			streamId?: string;
+			path?: string;
+			error?: string;
+		}>;
+		appendRecordingFileStream: (
+			streamId: string,
+			chunk: ArrayBuffer,
+		) => Promise<{
+			success: boolean;
+			error?: string;
+		}>;
+		closeRecordingFileStream: (
+			streamId: string,
+			durationMs?: number,
+		) => Promise<{
+			success: boolean;
+			path?: string;
+			message?: string;
+			error?: string;
+		}>;
+		discardRecordingFileStream: (
+			streamId: string,
+		) => Promise<{ success: boolean; error?: string }>;
 		storeRecordedVideo: (
 			videoData: ArrayBuffer,
 			fileName: string,
@@ -377,6 +464,7 @@ interface Window {
 			files?: string[];
 			error?: string;
 		}>;
+		getDesktopWallpaper: () => Promise<{ success: boolean; path?: string; error?: string }>;
 		readLocalFile: (
 			filePath: string,
 		) => Promise<{ success: boolean; data?: Uint8Array; error?: string }>;
@@ -469,6 +557,7 @@ interface Window {
 				editedTrackStrategy?: "filtergraph-fast-path" | "offline-render-fallback";
 				editedTrackSegments?: Array<{ startMs: number; endMs: number; speed: number }>;
 				editedAudioData?: ArrayBuffer;
+				editedAudioPath?: string;
 				editedAudioMimeType?: string | null;
 			};
 		}) => Promise<{
@@ -491,6 +580,7 @@ interface Window {
 			bitrate: number;
 			encodingMode: "fast" | "balanced" | "quality";
 			inputMode?: "rawvideo" | "h264-stream";
+			deliveryProfile?: "cloud";
 		}) => Promise<{
 			success: boolean;
 			sessionId?: string;
@@ -517,6 +607,7 @@ interface Window {
 				editedTrackStrategy?: "filtergraph-fast-path" | "offline-render-fallback";
 				editedTrackSegments?: Array<{ startMs: number; endMs: number; speed: number }>;
 				editedAudioData?: ArrayBuffer;
+				editedAudioPath?: string;
 				editedAudioMimeType?: string | null;
 			},
 		) => Promise<{
@@ -541,6 +632,7 @@ interface Window {
 				editedTrackStrategy?: "filtergraph-fast-path" | "offline-render-fallback";
 				editedTrackSegments?: Array<{ startMs: number; endMs: number; speed: number }>;
 				editedAudioData?: ArrayBuffer;
+				editedAudioPath?: string;
 				editedAudioMimeType?: string | null;
 			},
 		) => Promise<{
@@ -561,6 +653,7 @@ interface Window {
 				editedTrackStrategy?: "filtergraph-fast-path" | "offline-render-fallback";
 				editedTrackSegments?: Array<{ startMs: number; endMs: number; speed: number }>;
 				editedAudioData?: ArrayBuffer;
+				editedAudioPath?: string;
 				editedAudioMimeType?: string | null;
 			},
 		) => Promise<{
@@ -606,6 +699,7 @@ interface Window {
 			path?: string;
 			canceled?: boolean;
 			message?: string;
+			captionSidecarFailed?: boolean;
 			error?: string;
 		}>;
 		discardExportedTemp: (tempPath: string) => Promise<{ success: boolean; error?: string }>;
@@ -615,10 +709,11 @@ interface Window {
 			startDelayMsByPath?: Record<string, number>;
 			error?: string;
 		}>;
-		setRecordingState: (recording: boolean) => Promise<void>;
+		setRecordingState: (recording: boolean, startedAtMs?: number) => Promise<void>;
 		getCursorTelemetry: (videoPath?: string) => Promise<{
 			success: boolean;
 			samples: CursorTelemetryPoint[];
+			recordingZoomMarkers?: Pick<CursorTelemetryPoint, "timeMs" | "cx" | "cy">[];
 			message?: string;
 			error?: string;
 		}>;
@@ -668,8 +763,37 @@ interface Window {
 			status: string;
 			error?: string;
 		}>;
-		openScreenRecordingPreferences: () => Promise<{ success: boolean; error?: string }>;
-		openAccessibilityPreferences: () => Promise<{ success: boolean; error?: string }>;
+		getMediaPermissionStatus: (inspectWindowsCamera?: boolean) => Promise<{
+			success: boolean;
+			microphone: string;
+			camera: string;
+			error?: string;
+		}>;
+		requestMediaPermission: (
+			device: "microphone" | "camera",
+		) => Promise<{ success: boolean; granted?: boolean; error?: string }>;
+		openMediaPermissionPreferences: (device: "microphone" | "camera") => Promise<{
+			success: boolean;
+			error?: string;
+		}>;
+		openScreenRecordingPreferences: (
+			preview?: boolean,
+		) => Promise<{ success: boolean; error?: string }>;
+		preloadPermissionAccessories: (
+			permissions: ("screen" | "accessibility")[],
+		) => Promise<void>;
+		requestRecordingPermissionPrompt: (
+			permission: "screen" | "accessibility",
+		) => Promise<{ success: boolean; error?: string }>;
+		startPermissionAccessoryDrag: () => Promise<{ success: boolean }>;
+		closePermissionAccessory: () => Promise<{ success: boolean }>;
+		openAccessibilityPreferences: (
+			preview?: boolean,
+		) => Promise<{ success: boolean; error?: string }>;
+		suggestExportFileName?: (
+			fileName: string,
+			sidecarFormat?: "srt" | "vtt" | "both",
+		) => Promise<string | null>;
 		saveExportedVideo: (
 			videoData: ArrayBuffer,
 			fileName: string,
@@ -681,7 +805,14 @@ interface Window {
 					text: string;
 				}>;
 			},
-		) => Promise<{ success: boolean; path?: string; message?: string; canceled?: boolean }>;
+		) => Promise<{
+			success: boolean;
+			path?: string;
+			message?: string;
+			captionSidecarFailed?: boolean;
+			error?: string;
+			canceled?: boolean;
+		}>;
 		writeExportedVideoToPath: (
 			videoData: ArrayBuffer,
 			outputPath: string,
@@ -697,14 +828,20 @@ interface Window {
 			success: boolean;
 			path?: string;
 			message?: string;
+			captionSidecarFailed?: boolean;
 			error?: string;
 			canceled?: boolean;
 		}>;
-		openVideoFilePicker: (options?: { includeProjects?: boolean }) => Promise<{
+		importWallpaperVideo: (file: File) => Promise<{ success: boolean; path?: string }>;
+		openVideoFilePicker: (options?: {
+			includeProjects?: boolean;
+			preserveProjectPath?: boolean;
+		}) => Promise<{
 			success: boolean;
 			kind?: "media" | "project";
 			path?: string;
 			project?: unknown;
+			recovered?: boolean;
 			extension?: string;
 			message?: string;
 			canceled?: boolean;
@@ -744,10 +881,49 @@ interface Window {
 				error?: string;
 			}) => void,
 		) => () => void;
+		getCaptionModelStatus: (
+			modelId: import("../src/shared/captionModels").CaptionModelId,
+		) => Promise<{ success: boolean; exists: boolean; path?: string | null; error?: string }>;
+		downloadCaptionModel: (
+			modelId: import("../src/shared/captionModels").CaptionModelId,
+		) => Promise<{ success: boolean; path?: string; error?: string }>;
+		deleteCaptionModel: (
+			modelId: import("../src/shared/captionModels").CaptionModelId,
+		) => Promise<{ success: boolean; error?: string }>;
+		onCaptionModelDownloadProgress: (
+			callback: (
+				state: import("../src/shared/captionModels").CaptionModelDownloadProgress,
+			) => void,
+		) => () => void;
+
+		getParakeetModelStatus: () => Promise<{
+			success: boolean;
+			exists: boolean;
+			path?: string | null;
+			error?: string;
+		}>;
+		downloadParakeetModel: () => Promise<{
+			success: boolean;
+			path?: string;
+			alreadyDownloaded?: boolean;
+			error?: string;
+		}>;
+		deleteParakeetModel: () => Promise<{ success: boolean; error?: string }>;
+		onParakeetModelDownloadProgress: (
+			callback: (state: {
+				status: "idle" | "downloading" | "downloaded" | "error";
+				progress: number;
+				path?: string | null;
+				error?: string;
+			}) => void,
+		) => () => void;
 		generateAutoCaptions: (options: {
+			captionModelId?: import("../src/shared/captionModels").CaptionModelId;
 			videoPath: string;
 			whisperExecutablePath?: string;
-			whisperModelPath: string;
+			whisperModelPath?: string;
+			engine?: "parakeet" | "whisper";
+			parakeetModelPath?: string;
 			language?: string;
 		}) => Promise<{
 			success: boolean;
@@ -760,6 +936,7 @@ interface Window {
 			options?: {
 				preserveProjectPath?: boolean;
 				hideOverlayCursorByDefault?: boolean;
+				captureSourceKind?: "screen" | "window";
 			},
 		) => Promise<{ success: boolean; webcamPath: string | null }>;
 		setCurrentRecordingSession: (
@@ -768,6 +945,7 @@ interface Window {
 				webcamPath?: string | null;
 				timeOffsetMs?: number;
 				hideOverlayCursorByDefault?: boolean;
+				captureSourceKind?: "screen" | "window";
 			},
 			options?: { preserveProjectPath?: boolean },
 		) => Promise<{ success: boolean }>;
@@ -778,6 +956,7 @@ interface Window {
 				webcamPath?: string | null;
 				timeOffsetMs?: number;
 				hideOverlayCursorByDefault?: boolean;
+				captureSourceKind?: "screen" | "window";
 			};
 		}>;
 		getCurrentVideoPath: () => Promise<{ success: boolean; path?: string }>;
@@ -790,12 +969,20 @@ interface Window {
 			commit?: boolean,
 		) => Promise<{ success: boolean; error?: string }>;
 		cancelRecordingImport: () => Promise<{ success: boolean }>;
+		cacheProjectThumbnail: (
+			projectPath: string,
+			revision: string,
+			dataUrl: string,
+		) => Promise<import("../src/types/recordingLibrary").LibraryResult<string | null>>;
 		getProjectPreview: (
 			projectPath: string,
 		) => Promise<
 			import("../src/types/recordingLibrary").LibraryResult<
 				import("../src/types/projectPreview").ProjectPreviewData
 			>
+		>;
+		findDuplicateRecordingSources: () => Promise<
+			import("../src/types/recordingLibrary").LibraryResult<string[][]>
 		>;
 		listRecordings: (
 			includeSources?: boolean,
@@ -808,6 +995,15 @@ interface Window {
 			paths: string[],
 			removed: boolean,
 		) => Promise<import("../src/types/recordingLibrary").LibraryResult<null>>;
+		trashRecordingSources: (
+			paths: string[],
+			protectedSources?: string[],
+		) => Promise<
+			import("../src/types/recordingLibrary").LibraryResult<{
+				deleted: string[];
+				errors: string[];
+			}>
+		>;
 		importRecording: (
 			currentPath: string,
 			recordingPath: string,
@@ -821,6 +1017,13 @@ interface Window {
 		getLocalMediaUrl: (
 			filePath: string,
 		) => Promise<{ success: true; url: string } | { success: false }>;
+		inspectMediaPreview?: (previewUrl: string) => Promise<
+			| {
+					success: true;
+					evidence: import("../src/shared/previewDiagnostics").PreviewSourceDiagnostics;
+			  }
+			| { success: false }
+		>;
 		saveProjectFile: (
 			projectData: unknown,
 			suggestedName?: string,
@@ -851,6 +1054,7 @@ interface Window {
 			success: boolean;
 			path?: string;
 			project?: unknown;
+			recovered?: boolean;
 			message?: string;
 			canceled?: boolean;
 			error?: string;
@@ -858,7 +1062,9 @@ interface Window {
 		loadCurrentProjectFile: () => Promise<{
 			success: boolean;
 			path?: string;
+			missingRecordingPath?: string | null;
 			project?: unknown;
+			recovered?: boolean;
 			message?: string;
 			canceled?: boolean;
 			error?: string;
@@ -869,8 +1075,15 @@ interface Window {
 			error?: string;
 		}>;
 		showRecordingPermissions: () => Promise<void>;
-		onRecordingPermissionsRequested: (callback: () => void) => () => void;
 		showRecordingHud: () => Promise<void>;
+		showOnboardingWindow: (options?: { preview?: boolean }) => Promise<boolean>;
+		replayOnboardingIntro?: () => Promise<boolean>;
+		closeOnboardingWindow: () => Promise<boolean>;
+		resolveStartupOnboarding: (action: "show" | "continue" | "restart") => Promise<boolean>;
+		reportOnboardingIntro: (stage: "ready" | "finished" | "skipped") => void;
+		onOnboardingIntroShown: (callback: () => void) => () => void;
+		waitForOnboardingBanner: () => Promise<void>;
+		onOnboardingSoundtrackStart: (callback: () => void) => () => void;
 		createProjectFile: (
 			data: unknown,
 			thumbnail?: string | null,
@@ -885,15 +1098,32 @@ interface Window {
 			path: string,
 			name: string,
 		) => Promise<{ success: boolean; path?: string; error?: string }>;
+		reviewProjectDeletion: (
+			paths: string[],
+			protectedSources?: string[],
+		) => Promise<{
+			success: boolean;
+			sourceCount?: number;
+			preservedSourceCount?: number;
+			error?: string;
+		}>;
 		trashProjectFiles: (
 			paths: string[],
-		) => Promise<{ success: boolean; deleted: string[]; errors: string[] }>;
+			options?: { includeSources?: boolean; protectedSources?: string[] },
+		) => Promise<{
+			success: boolean;
+			deleted: string[];
+			errors: string[];
+			sourcesDeleted?: string[];
+			sourcesKept?: string[];
+		}>;
 		onProjectThumbnailReady: (
 			callback: (ready: { path: string; thumbnailPath: string; updatedAt: number }) => void,
 		) => () => void;
 		listProjectFiles: () => Promise<{
 			success: boolean;
 			projectsDir?: string | null;
+			warning?: string;
 			entries: Array<{
 				path: string;
 				name: string;
@@ -909,6 +1139,16 @@ interface Window {
 			success: boolean;
 			path?: string;
 			project?: unknown;
+			recovered?: boolean;
+			message?: string;
+			canceled?: boolean;
+			error?: string;
+		}>;
+		relinkProjectRecording: (filePath: string) => Promise<{
+			success: boolean;
+			path?: string;
+			project?: unknown;
+			recovered?: boolean;
 			message?: string;
 			canceled?: boolean;
 			error?: string;
@@ -919,7 +1159,11 @@ interface Window {
 			message?: string;
 			error?: string;
 		}>;
-		installDownloadedUpdate: () => Promise<{ success: boolean }>;
+		installDownloadedUpdate: () => Promise<{
+			success: boolean;
+			message?: string;
+			code?: "restart-blocked";
+		}>;
 		downloadAvailableUpdate: (
 			installAfterDownload?: boolean,
 		) => Promise<{ success: boolean; message?: string }>;
@@ -930,8 +1174,32 @@ interface Window {
 		dismissUpdateToast: () => Promise<{ success: boolean }>;
 		skipUpdateVersion: () => Promise<{ success: boolean; message?: string }>;
 		getCurrentUpdateToastPayload: () => Promise<UpdateToastState | null>;
+		listReleaseVersions: () => Promise<{
+			success: boolean;
+			versions: { tag: string; version: string; prerelease: boolean; publishedAt: string }[];
+		}>;
+		downloadReleaseVersion: (tag: string) => Promise<{ success: boolean }>;
 		getUpdateStatusSummary: () => Promise<UpdateStatusSummary>;
-		getExperimentalUpdatesEnabled: () => Promise<boolean>;
+		isOfficialRelease: () => Promise<boolean>;
+		getExperimentalUpdatesEnabled: () => Promise<boolean | null>;
+		getAutomaticUpdateDownloadsEnabled: () => Promise<boolean>;
+		setAutomaticUpdateDownloadsEnabled: (
+			enabled: boolean,
+		) => Promise<{ success: boolean; enabled: boolean; error?: string }>;
+		getApplicationPreferences: () => Promise<{
+			success: boolean;
+			showInDock: boolean;
+			hideWhileRecording: boolean;
+			launchAtLogin: boolean;
+			launchAtLoginSupported: boolean;
+			platform: string;
+			error?: string;
+		}>;
+		setApplicationPreferences: (patch: {
+			showInDock?: boolean;
+			hideWhileRecording?: boolean;
+			launchAtLogin?: boolean;
+		}) => ReturnType<Window["electronAPI"]["getApplicationPreferences"]>;
 		setExperimentalUpdatesEnabled: (enabled: boolean) => Promise<{
 			success: boolean;
 			enabled: boolean;
@@ -953,9 +1221,18 @@ interface Window {
 		onMenuLoadProject: (callback: () => void) => () => void;
 		onMenuSaveProject: (callback: () => void) => () => void;
 		onMenuSaveProjectAs: (callback: () => void) => () => void;
-		getWindowChrome: () => Promise<{ trafficLightsVisible: boolean }>;
+		getWindowChrome: () => Promise<{
+			trafficLightsVisible: boolean;
+			customControls?: boolean;
+			maximized?: boolean;
+		}>;
+		windowControl: (action: "minimize" | "maximize" | "close") => Promise<{ success: boolean }>;
 		onWindowChromeChanged: (
-			callback: (chrome: { trafficLightsVisible: boolean }) => void,
+			callback: (chrome: {
+				trafficLightsVisible: boolean;
+				customControls?: boolean;
+				maximized?: boolean;
+			}) => void,
 		) => () => void;
 		getPlatform: () => Promise<string>;
 		isWindowFullscreen: () => Promise<boolean>;
@@ -964,12 +1241,62 @@ interface Window {
 		revealInFolder: (
 			filePath: string,
 		) => Promise<{ success: boolean; error?: string; message?: string }>;
-		getPreviewProxy: (videoPath: string) => Promise<{
+		cloudShareBeginExport?: (input: {
+			endpoint: string;
+			token: string;
+			title: string;
+			uploadId: string;
+		}) => Promise<{ success: boolean }>;
+		cloudShareUpload: (input: {
+			filePath: string;
+			endpoint: string;
+			token?: string;
+			title?: string;
+			notes?: string;
+			uploadId?: string;
+		}) => Promise<{
 			success: boolean;
 			proxyPath?: string | null;
 			reason?: string;
 			error?: string;
 		}>;
+		cloudShareManage: (input: {
+			endpoint: string;
+			token: string;
+			action: "list" | "delete";
+			shareCode?: string;
+			cursor?: string;
+		}) => Promise<{
+			success: boolean;
+			error?: string;
+			httpStatus?: number;
+			resourceMissing?: boolean;
+			videos?: Array<{
+				code: string;
+				createdAt?: string;
+				title: string;
+				size: number;
+				ready: boolean;
+				url: string;
+			}>;
+			nextCursor?: string;
+		}>;
+		cloudBilling: (
+			input: import("../src/types/cloudBilling").CloudBillingInput,
+		) => Promise<import("../src/types/cloudBilling").CloudBillingResult>;
+		cloudBillingCancel: () => Promise<{ success: boolean }>;
+		cloudShareUpdateToken: (input: {
+			uploadId: string;
+			token: string;
+		}) => Promise<{ success: boolean }>;
+		cloudShareCancel: (uploadId: string) => Promise<{ success: boolean }>;
+		onCloudShareProgress: (
+			callback: (progress: {
+				uploadId: string;
+				uploadedBytes: number;
+				totalBytes: number;
+			}) => void,
+		) => () => void;
 		openRecordingsFolder: () => Promise<{ success: boolean; error?: string; message?: string }>;
 		getRecordingsDirectory: () => Promise<{
 			success: boolean;
@@ -1033,10 +1360,19 @@ interface Window {
 		saveShortcuts: (shortcuts: unknown) => Promise<{ success: boolean; error?: string }>;
 		getEditorStartupView: () => "home" | "editor";
 		getAppSetting: (key: string) => unknown;
-		setAppSetting: (key: string, value: unknown) => boolean;
+		getAppSettingWithStatus: (
+			key: string,
+		) => { success: true; found: boolean; value: unknown } | { success: false; value: null };
+		setAppSetting: (
+			key: string,
+			value: unknown,
+			expected?: { found: boolean; value: unknown },
+		) => boolean;
 		setHasUnsavedChanges: (hasChanges: boolean) => void;
+		setExportInProgress: (active: boolean) => void;
 		onRequestSaveBeforeClose: (callback: () => Promise<boolean>) => () => void;
 		isNativeWindowsCaptureAvailable: () => Promise<{ available: boolean }>;
+		isNativeLinuxPortalCaptureAvailable: () => Promise<{ available: boolean }>;
 		muxNativeWindowsRecording: (expectedDurationMs?: number) => Promise<{
 			success: boolean;
 			path?: string;
@@ -1045,11 +1381,33 @@ interface Window {
 		}>;
 		/** Returns the app version from package.json */
 		getAppVersion: () => Promise<string>;
+		appendExportDiagnostic: (entry: string) => Promise<{ success: boolean }>;
+		getExportDiagnostics: () => Promise<{ success: boolean; logs: string[] }>;
+		appendAppDiagnostics: (entries: string[]) => Promise<{ success: boolean }>;
+		recordOperationDiagnostic: (
+			event: import("../src/shared/operationDiagnostics").OperationEvent,
+		) => void;
+		getAppDiagnostics: () => Promise<{
+			success: boolean;
+			logs: string[];
+			operations?: import("../src/shared/operationDiagnostics").OperationEvent[];
+			nativeCaptures?: import("../src/lib/feedback/nativeCaptureDiagnostics").NativeCaptureSupportEvent[];
+			appRunId?: string;
+			windowId?: number;
+		}>;
+		getSupportDeviceInfo: () => Promise<{
+			success: boolean;
+			device?: import("./supportDeviceInfo").SupportDeviceInfo;
+		}>;
+		getExportRuntimeInfo: () => Promise<{
+			success: boolean;
+			runtime?: RendererExportRuntimeInfo;
+		}>;
 		/** Returns the configured remote announcement feed, or null when unavailable. */
 		getAnnouncements: () => Promise<unknown | null>;
 		/** Hide the OS cursor before browser capture starts. */
 		hideOsCursor: () => Promise<{ success: boolean }>;
-		/** Recording preferences (mic, system audio, webcam) */
+		/** Recording preferences (mic, system audio, webcam, local capture options) */
 		getRecordingPreferences: () => Promise<{
 			success: boolean;
 			microphoneEnabled: boolean;
@@ -1057,6 +1415,7 @@ interface Window {
 			systemAudioEnabled: boolean;
 			webcamEnabled: boolean;
 			webcamDeviceId?: string;
+			floatingWebcamPreviewVisible: boolean;
 			captureFps?: 30 | 60;
 			previewProxyEnabled?: boolean;
 			autoStopMinutes?: number;
@@ -1072,11 +1431,18 @@ interface Window {
 			systemAudioEnabled?: boolean;
 			webcamEnabled?: boolean;
 			webcamDeviceId?: string;
+			floatingWebcamPreviewVisible?: boolean;
 			captureFps?: 30 | 60;
 			previewProxyEnabled?: boolean;
 			autoStopMinutes?: number;
 			lowDiskWarnGb?: number;
 		}) => Promise<{ success: boolean; error?: string }>;
+		getPreviewProxy: (videoPath: string) => Promise<{
+			success: boolean;
+			proxyPath: string | null;
+			reason?: string;
+			error?: string;
+		}>;
 		/** Countdown timer before recording */
 		getCountdownDelay: () => Promise<{ success: boolean; delay: number }>;
 		setCountdownDelay: (delay: number) => Promise<{ success: boolean; error?: string }>;
@@ -1132,6 +1498,8 @@ interface CursorTelemetryPoint {
 	timeMs: number;
 	cx: number;
 	cy: number;
+	/** Compositor visibility transition. Missing values retain the current state. */
+	cursorVisible?: boolean;
 	pressure?: number;
 	interactionType?:
 		| "move"
@@ -1140,16 +1508,7 @@ interface CursorTelemetryPoint {
 		| "right-click"
 		| "middle-click"
 		| "mouseup";
-	cursorType?:
-		| "arrow"
-		| "text"
-		| "pointer"
-		| "crosshair"
-		| "open-hand"
-		| "closed-hand"
-		| "resize-ew"
-		| "resize-ns"
-		| "not-allowed";
+	cursorType?: import("../src/shared/cursorVisualTypes").CursorVisualType;
 }
 
 interface SystemCursorAsset {

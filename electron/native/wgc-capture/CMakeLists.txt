@@ -12,16 +12,9 @@ add_executable(wgc-capture
   src/wasapi_loopback.cpp
 )
 
-target_compile_options(wgc-capture PRIVATE
-  /EHsc
-  /W3
-  /utf-8
-  # C++/WinRT still pulls <experimental/coroutine> through
-  # winrt/Windows.Foundation.h. MSVC 19.50+ (VS 2026) turns that deprecation
-  # into a hard error (STL1011), so the macro keeps the helper buildable on a
-  # current toolchain.
-  /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
-)
+target_compile_options(wgc-capture PRIVATE /EHsc /W3 /utf-8)
+# C++/WinRT still pulls in <experimental/coroutine>, which newer MSVC STLs reject by default.
+target_compile_definitions(wgc-capture PRIVATE _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
 
 target_link_libraries(wgc-capture PRIVATE
   windowsapp
@@ -35,3 +28,10 @@ target_link_libraries(wgc-capture PRIVATE
   shcore
   dwmapi
 )
+
+option(BUILD_TESTING "Build the native fixed window region tests" OFF)
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(wgc-window-region-test tests/window_region_test.cpp)
+  add_test(NAME wgc-window-region COMMAND wgc-window-region-test)
+endif()

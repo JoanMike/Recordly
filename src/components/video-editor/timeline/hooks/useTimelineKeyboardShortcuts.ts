@@ -1,5 +1,11 @@
 import { type RefObject, useEffect } from "react";
-import { matchesShortcut } from "@/lib/shortcuts";
+import {
+	CLEAR_ALL_ZOOMS_SHORTCUT,
+	COPY_SELECTED_SHORTCUT,
+	matchesShortcut,
+	PASTE_SHORTCUT,
+	type ShortcutBinding,
+} from "@/lib/shortcuts";
 import type { TimelineShortcutBindings } from "../core/timelineTypes";
 import { resolveDeleteSelectionTarget } from "./utils/timelineSelectionUtils";
 
@@ -17,17 +23,29 @@ interface UseTimelineKeyboardShortcutsParams {
 	selectedAudioId?: string | null;
 	selectedCaptionId?: string | null;
 	selectAllBlocksActive: boolean;
+	selectedZoomIds?: readonly string[];
+	clearSelectedBlocks?: () => void;
 	addKeyframe: () => void;
 	handleAddZoom: () => void;
 	handleSplitClip: () => void;
+	handleTrimStart?: () => void;
+	handleTrimEnd?: () => void;
 	handleAddAnnotation: () => void;
 	deleteSelectedKeyframe: () => void;
 	deleteSelectedZoom: () => void;
+	clearAllZooms: () => void;
 	deleteSelectedClip: () => void;
 	deleteSelectedAnnotation: () => void;
 	deleteSelectedAudio: () => void;
 	deleteSelectedCaption: () => void;
+	onDuplicateSelectedRegion?: () => void;
+	onCopySelectedRegion?: () => boolean;
+	onPasteCopiedRegion?: () => boolean;
 	cycleAnnotationsAtCurrentTime: (backward?: boolean) => boolean;
+	onGoToStart?: () => void;
+	onGoToEnd?: () => void;
+	onZoomTimelineIn?: () => void;
+	onZoomTimelineOut?: () => void;
 }
 
 export function useTimelineKeyboardShortcuts({
@@ -44,17 +62,29 @@ export function useTimelineKeyboardShortcuts({
 	selectedAudioId,
 	selectedCaptionId,
 	selectAllBlocksActive,
+	selectedZoomIds = [],
+	clearSelectedBlocks,
 	addKeyframe,
 	handleAddZoom,
 	handleSplitClip,
+	handleTrimStart,
+	handleTrimEnd,
 	handleAddAnnotation,
 	deleteSelectedKeyframe,
 	deleteSelectedZoom,
+	clearAllZooms,
 	deleteSelectedClip,
 	deleteSelectedAnnotation,
 	deleteSelectedAudio,
 	deleteSelectedCaption,
+	onDuplicateSelectedRegion,
+	onCopySelectedRegion,
+	onPasteCopiedRegion,
 	cycleAnnotationsAtCurrentTime,
+	onGoToStart,
+	onGoToEnd,
+	onZoomTimelineIn,
+	onZoomTimelineOut,
 }: UseTimelineKeyboardShortcutsParams) {
 	useEffect(() => {
 		const handleKeyDown = (e: KeyboardEvent) => {
@@ -84,6 +114,7 @@ export function useTimelineKeyboardShortcuts({
 			) {
 				const target = resolveDeleteSelectionTarget({
 					selectAllBlocksActive,
+					selectedZoomIds,
 					selectedKeyframeId,
 					selectedZoomId,
 					selectedClipId,
@@ -99,7 +130,7 @@ export function useTimelineKeyboardShortcuts({
 				} else if (target === "zoom") {
 					deleteSelectedZoom();
 				} else if (target === "clip") {
-					deleteSelectedClip();
+					if (!e.repeat) deleteSelectedClip();
 				} else if (target === "annotation") {
 					deleteSelectedAnnotation();
 				} else if (target === "audio") {
@@ -110,7 +141,78 @@ export function useTimelineKeyboardShortcuts({
 				return;
 			}
 
+			if (e.key === "Escape" && (selectAllBlocksActive || selectedZoomIds.length > 0)) {
+				e.preventDefault();
+				clearSelectedBlocks?.();
+				return;
+			}
+
+			// Keep literal bindings ahead of a physical-letter fallback for Option.
+			const matchesTrim = (binding: ShortcutBinding) =>
+				matchesShortcut(e, binding, isMac) ||
+				(matchesShortcut(e, binding, isMac, "option") &&
+					!Object.values(keyShortcuts).some((other) => matchesShortcut(e, other, isMac)));
+			// Trimming to the playhead works wherever the playhead was set, like Delete.
+			if (keyShortcuts.trimStart && matchesTrim(keyShortcuts.trimStart)) {
+				e.preventDefault();
+				if (!e.repeat) handleTrimStart?.();
+				return;
+			}
+			if (keyShortcuts.trimEnd && matchesTrim(keyShortcuts.trimEnd)) {
+				e.preventDefault();
+				if (!e.repeat) handleTrimEnd?.();
+				return;
+			}
+
 			if (!isTimelineFocusedRef.current) {
+				return;
+			}
+
+			if (
+				onDuplicateSelectedRegion &&
+				!selectAllBlocksActive &&
+				!selectedKeyframeId &&
+				(selectedZoomId || selectedAnnotationId || selectedAudioId) &&
+				matchesShortcut(e, keyShortcuts.duplicateSelected, isMac) &&
+				!Object.entries(keyShortcuts).some(
+					([action, binding]) =>
+						action !== "duplicateSelected" && matchesShortcut(e, binding, isMac),
+				)
+			) {
+				e.preventDefault();
+				if (!e.repeat) onDuplicateSelectedRegion();
+				return;
+			}
+
+			const isClipboardShortcut = (binding: ShortcutBinding) =>
+				matchesShortcut(e, binding, isMac, "primary") &&
+				!Object.values(keyShortcuts).some((other) => matchesShortcut(e, other, isMac));
+			if (
+				onCopySelectedRegion &&
+				!selectAllBlocksActive &&
+				!selectedKeyframeId &&
+				(selectedZoomId || selectedAnnotationId || selectedAudioId) &&
+				isClipboardShortcut(COPY_SELECTED_SHORTCUT)
+			) {
+				if (onCopySelectedRegion()) e.preventDefault();
+				return;
+			}
+			if (onPasteCopiedRegion && isClipboardShortcut(PASTE_SHORTCUT)) {
+				if (e.repeat) {
+					e.preventDefault();
+					return;
+				}
+				if (onPasteCopiedRegion()) e.preventDefault();
+				return;
+			}
+
+			if (
+				hasAnyZoomBlocks &&
+				matchesShortcut(e, CLEAR_ALL_ZOOMS_SHORTCUT, isMac) &&
+				!Object.values(keyShortcuts).some((binding) => matchesShortcut(e, binding, isMac))
+			) {
+				e.preventDefault();
+				if (!e.repeat) clearAllZooms();
 				return;
 			}
 
@@ -125,9 +227,32 @@ export function useTimelineKeyboardShortcuts({
 
 			if (matchesShortcut(e, keyShortcuts.addKeyframe, isMac)) addKeyframe();
 			if (matchesShortcut(e, keyShortcuts.addZoom, isMac)) handleAddZoom();
-			if (matchesShortcut(e, keyShortcuts.splitClip, isMac)) handleSplitClip();
+			if (matchesShortcut(e, keyShortcuts.splitClip, isMac)) {
+				e.preventDefault();
+				if (!e.repeat) handleSplitClip();
+			}
 			if (matchesShortcut(e, keyShortcuts.addAnnotation, isMac)) {
 				handleAddAnnotation();
+			}
+			if (keyShortcuts.goToStart && matchesShortcut(e, keyShortcuts.goToStart, isMac)) {
+				e.preventDefault();
+				onGoToStart?.();
+				return;
+			}
+			if (keyShortcuts.goToEnd && matchesShortcut(e, keyShortcuts.goToEnd, isMac)) {
+				e.preventDefault();
+				onGoToEnd?.();
+				return;
+			}
+			if (keyShortcuts.zoomIn && matchesShortcut(e, keyShortcuts.zoomIn, isMac)) {
+				e.preventDefault();
+				onZoomTimelineIn?.();
+				return;
+			}
+			if (keyShortcuts.zoomOut && matchesShortcut(e, keyShortcuts.zoomOut, isMac)) {
+				e.preventDefault();
+				onZoomTimelineOut?.();
+				return;
 			}
 
 			if (e.key === "Tab" && annotationCount > 0) {
@@ -143,6 +268,8 @@ export function useTimelineKeyboardShortcuts({
 		activateSelectAllZooms,
 		addKeyframe,
 		annotationCount,
+		clearAllZooms,
+		clearSelectedBlocks,
 		cycleAnnotationsAtCurrentTime,
 		deleteSelectedAnnotation,
 		deleteSelectedAudio,
@@ -153,11 +280,21 @@ export function useTimelineKeyboardShortcuts({
 		handleAddAnnotation,
 		handleAddZoom,
 		handleSplitClip,
+		handleTrimEnd,
+		handleTrimStart,
 		hasAnyZoomBlocks,
 		isMac,
 		isTimelineFocusedRef,
 		keyShortcuts,
+		onDuplicateSelectedRegion,
+		onCopySelectedRegion,
+		onPasteCopiedRegion,
+		onGoToStart,
+		onGoToEnd,
+		onZoomTimelineIn,
+		onZoomTimelineOut,
 		selectAllBlocksActive,
+		selectedZoomIds,
 		selectedAnnotationId,
 		selectedAudioId,
 		selectedCaptionId,

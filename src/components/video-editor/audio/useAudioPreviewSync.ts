@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { buildResolvedAudioPlan } from "@/lib/exporter/audioRoutingEngine";
+import {
+	buildResolvedAudioPlan,
+	getSourceTrackIdFromPath,
+} from "@/lib/exporter/audioRoutingEngine";
 import { resolveMediaElementSource } from "@/lib/exporter/localMediaSource";
 import {
 	clampMediaTimeToDuration,
@@ -15,8 +18,8 @@ import {
 	getVersionedAudioResourceUrl,
 	isAudioResourceLoadCurrent,
 } from "./audioResourceVersion";
+import { syncPreviewAudioTime } from "./previewAudioSeek";
 
-const SOURCE_AUDIO_PREVIEW_PLAYING_SEEK_DRIFT_SECONDS = 0.18;
 const SOURCE_AUDIO_PREVIEW_PAUSED_SEEK_DRIFT_SECONDS = 0.01;
 
 interface UseAudioPreviewSyncParams {
@@ -25,6 +28,7 @@ interface UseAudioPreviewSyncParams {
 	isPlaying: boolean;
 	currentTime: number;
 	timelineTime: number;
+	previewSeekVersion: number;
 	duration: number;
 	sourcePlaybackRate: number;
 	previewSourceAudioFallbackPaths: string[];
@@ -41,6 +45,7 @@ export function useAudioPreviewSync({
 	isPlaying,
 	currentTime,
 	timelineTime,
+	previewSeekVersion,
 	duration,
 	sourcePlaybackRate,
 	previewSourceAudioFallbackPaths,
@@ -70,7 +75,7 @@ export function useAudioPreviewSync({
 
 	const audioElementsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
 	const audioElementRevokersRef = useRef<Map<string, () => void>>(new Map());
-	const audioElementResourcesRef = useRef<Map<string, string>>(new Map());
+	const audioElementResourcesRef = useRef<Map<string, { path: string }>>(new Map());
 	const sourceAudioElementsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
 	const sourceAudioMediaNodesRef = useRef<Map<string, MediaElementAudioSourceNode>>(new Map());
 	const sourceAudioGainNodesRef = useRef<Map<string, GainNode>>(new Map());
@@ -79,7 +84,13 @@ export function useAudioPreviewSync({
 	const sourceAudioContextRef = useRef<AudioContext | null>(null);
 	const sourceAudioMasterGainRef = useRef<GainNode | null>(null);
 	const sourceAudioResumePromiseRef = useRef<Promise<void> | null>(null);
-	const lastSourceAudioSyncTimeRef = useRef<number | null>(null);
+	const lastSourceAudioSyncTimeRef = useRef<{
+		sourceTime: number;
+		timelineTime: number;
+		previewSeekVersion: number;
+		playbackRate: number;
+		isPlaying: boolean;
+	} | null>(null);
 	const [sourceLoadVersion, setSourceLoadVersion] = useState(0);
 
 	const ensureSourceAudioContext = useCallback(() => {
@@ -115,7 +126,6 @@ export function useAudioPreviewSync({
 	}, [ensureSourceAudioRunning]);
 
 	useEffect(() => {
-		let cancelled = false;
 		const existing = audioElementsRef.current;
 		const currentIds = new Set(resolvedUserTracks.map((track) => track.id));
 
@@ -138,21 +148,21 @@ export function useAudioPreviewSync({
 				existing.set(track.id, audio);
 			}
 
-			if (audioElementResourcesRef.current.get(track.id) !== track.sourceRef.path) {
+			if (audioElementResourcesRef.current.get(track.id)?.path !== track.sourceRef.path) {
+				const request = { path: track.sourceRef.path };
 				audio.pause();
 				audio.src = "";
 				audioElementRevokersRef.current.get(track.id)?.();
 				audioElementRevokersRef.current.delete(track.id);
-				audioElementResourcesRef.current.set(track.id, track.sourceRef.path);
+				audioElementResourcesRef.current.set(track.id, request);
 
 				void (async () => {
-					const resolved = await resolveMediaElementSource(track.sourceRef.path);
+					const resolved = await resolveMediaElementSource(request.path);
 					const latestAudio = existing.get(track.id);
 
 					if (
-						cancelled ||
 						latestAudio !== audio ||
-						audioElementResourcesRef.current.get(track.id) !== track.sourceRef.path
+						audioElementResourcesRef.current.get(track.id) !== request
 					) {
 						resolved.revoke();
 						return;
@@ -165,10 +175,6 @@ export function useAudioPreviewSync({
 
 			audio.volume = Math.max(0, Math.min(1, track.gain * previewVolume));
 		}
-
-		return () => {
-			cancelled = true;
-		};
 	}, [previewVolume, resolvedUserTracks]);
 
 	useEffect(() => {
@@ -350,10 +356,9 @@ export function useAudioPreviewSync({
 
 			if (isPlaying && isInRegion) {
 				enablePitchPreservingPlayback(audio);
-				const audioOffset = (currentTimeMs - startMs) / 1000;
-				if (!audio.seeking && Math.abs(audio.currentTime - audioOffset) > 0.2) {
-					audio.currentTime = audioOffset;
-				}
+				const audioOffset =
+					(currentTimeMs - startMs + (track.sourceRef.sourceStartMs ?? 0)) / 1000;
+				syncPreviewAudioTime(audio, audioOffset, 0.2);
 				const syncedPlaybackRate = getMediaSyncPlaybackRate({
 					basePlaybackRate: 1,
 					currentTime: audio.currentTime,
@@ -381,12 +386,18 @@ export function useAudioPreviewSync({
 		// A newly resolved source must pass the same playback checks as timeline updates.
 		void sourceLoadVersion;
 
-		const previousTimelineTime = lastSourceAudioSyncTimeRef.current;
+		const previousSync = lastSourceAudioSyncTimeRef.current;
+		const timelineDelta = previousSync ? timelineTime - previousSync.timelineTime : 0;
+		// The editor reports explicit seeks. Source discontinuities also occur
+		// during playback at cuts or when the active clip mapping changes.
 		const timelineJumped =
-			previousTimelineTime === null || Math.abs(currentTime - previousTimelineTime) > 0.25;
-		const driftThreshold = isPlaying
-			? SOURCE_AUDIO_PREVIEW_PLAYING_SEEK_DRIFT_SECONDS
-			: SOURCE_AUDIO_PREVIEW_PAUSED_SEEK_DRIFT_SECONDS;
+			previousSync === null ||
+			!previousSync.isPlaying ||
+			previewSeekVersion !== previousSync.previewSeekVersion ||
+			Math.abs(
+				currentTime - previousSync.sourceTime - timelineDelta * previousSync.playbackRate,
+			) > 0.05 ||
+			timelineDelta < -0.02;
 		if (sourceAudioMasterGainRef.current) {
 			sourceAudioMasterGainRef.current.gain.value = isCurrentClipMuted
 				? 0
@@ -411,44 +422,26 @@ export function useAudioPreviewSync({
 
 			enablePitchPreservingPlayback(audio);
 			const audioDuration = resolvePreviewMediaDuration(audio.duration, duration);
-			const isMicCompanionTrack = /\.mic\./i.test(sourceAudioPath);
-			const rawStartDelaySeconds = estimateCompanionAudioStartDelaySeconds(
+			// Use the same recorded offset as export, including late microphones.
+			// The shared estimator already bounds guesses for legacy recordings.
+			const startDelaySeconds = estimateCompanionAudioStartDelaySeconds(
 				duration,
 				audioDuration,
 				sourceAudioFallbackStartDelayMsByPath[sourceAudioPath],
+				getSourceTrackIdFromPath(sourceAudioPath),
 			);
-			const maxPreviewStartDelaySeconds = isMicCompanionTrack ? 2 : 5;
-			const startDelaySeconds = isMicCompanionTrack
-				? 0
-				: Number.isFinite(duration) &&
-						(rawStartDelaySeconds >= Math.max(0, duration - 0.01) ||
-							rawStartDelaySeconds >
-								Math.max(maxPreviewStartDelaySeconds, duration * 0.9))
-					? 0
-					: rawStartDelaySeconds;
 			const beforeAudioStart = currentTime + 0.001 < startDelaySeconds;
 			const targetTime = clampMediaTimeToDuration(
 				currentTime - startDelaySeconds,
 				audioDuration,
 			);
 
-			// Seeking while a previous seek is still in flight makes Chromium drop
-			// the media position back and forth, which is heard as stutter.
-			const shouldSeek =
-				!audio.seeking &&
-				(timelineJumped ||
-					(!isPlaying && Math.abs(audio.currentTime - targetTime) > driftThreshold) ||
-					(isPlaying && Math.abs(audio.currentTime - targetTime) > 0.9));
-			if (shouldSeek) {
-				try {
-					// Pause before seeking: a seek on a playing element keeps the
-					// decoder busy and the resume below fights the new position.
-					if (!audio.paused) audio.pause();
-					audio.currentTime = targetTime;
-				} catch {
-					// no-op
-				}
-			}
+			const shouldSeek = syncPreviewAudioTime(
+				audio,
+				targetTime,
+				!isPlaying || timelineJumped ? SOURCE_AUDIO_PREVIEW_PAUSED_SEEK_DRIFT_SECONDS : 0.9,
+				true,
+			);
 
 			// KISS for companion source tracks: fixed playback rate avoids audible flutter/stutter
 			// from continuous micro-corrections on system audio.
@@ -479,7 +472,13 @@ export function useAudioPreviewSync({
 			}
 		}
 
-		lastSourceAudioSyncTimeRef.current = currentTime;
+		lastSourceAudioSyncTimeRef.current = {
+			sourceTime: currentTime,
+			timelineTime,
+			previewSeekVersion,
+			playbackRate: sourcePlaybackRate,
+			isPlaying,
+		};
 		return () => {
 			cancelled = true;
 			for (const { audio, resume } of seekedListeners) {
@@ -489,6 +488,8 @@ export function useAudioPreviewSync({
 	}, [
 		sourceLoadVersion,
 		currentTime,
+		timelineTime,
+		previewSeekVersion,
 		duration,
 		sourcePlaybackRate,
 		getSourceTrackPreviewGain,

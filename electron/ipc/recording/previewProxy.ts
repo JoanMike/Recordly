@@ -42,7 +42,7 @@ async function probeVideoDimensions(
 ): Promise<{ width: number; height: number } | null> {
 	try {
 		const { stdout } = await run(
-			getFfprobeBinaryPath(),
+			await getFfprobeBinaryPath(),
 			[
 				"-v",
 				"error",
@@ -156,7 +156,7 @@ export async function getOrCreatePreviewProxy(candidate: string): Promise<Previe
 		const tempPath = `${targetPath}.${process.pid}.${Date.now()}.tmp.mp4`;
 		try {
 			await run(
-				getFfmpegBinaryPath(),
+				await getFfmpegBinaryPath(),
 				[
 					"-hide_banner",
 					"-loglevel",

@@ -1,54 +1,42 @@
 # Recordly Local
 
-**Grabador y editor de pantalla para Windows, sin cuenta y sin nube.**
+**Grabador y editor de pantalla para Windows, sin cuenta y sin nube — basado en Recordly 2.0.**
 
 Recordly Local es un fork de [Recordly](https://github.com/webadderallorg/Recordly) (AGPL-3.0) orientado a un caso concreto: **grabar y editar en tu propio PC, en Windows, sin registrarte, sin subir nada y sin depender de servicios externos.**
 
-> Estado actual: **v2.0.0** · Windows 10/11 x64
+> Estado actual: **v2.0.0** (sincronizado con Recordly 2.0) · Windows 10/11 x64
 
 ---
 
+## Novedades de Recordly 2.0 integradas en local
+
+- **Captura nativa de Windows 2.0**: captura de **área seleccionada**, captura real de ventanas con menús/pop-ups, radio de esquina inteligente, hilo dedicado y ruta rápida NV12, además de cursores de redimensionado sincronizados.
+- **Editor y línea de tiempo 2.0**: **máscara de pixelado** para ocultar datos sensibles, atajo de **zoom en vivo** durante la grabación (`Ctrl+Alt+Z`), selección por arrastre de zooms, borrado masivo, duplicado de elementos, recorte al playhead, importación de clips externos, recorte exacto en píxeles, niveles por pista de audio de origen y selector de resolución de vista previa.
+- **Subtítulos animados locales con Parakeet v3**: transcripción 100 % offline con posicionamiento de subtítulos.
+- **Cursor, cámara y fondos 2.0**: opción de puntero fijo, memoria de vista previa flotante de webcam, **fondo del escritorio**, nuevos selectores de color/degradado/cristal y presets de escena.
+- **Exportación mejorada**: estimación de tamaño antes de exportar, optimización de GIF, mejoras de fiabilidad en MP4/GPU/NVENC con respaldo por software.
+- **Proyectos portables y robustez**: revinculado automático de grabaciones movidas, guardado atómico resiliente en Windows y versión **portátil `.zip`** además del instalador `.exe`.
+
 ## Qué cambia respecto del proyecto original
 
-El código base es el de `webadderallorg/Recordly`. Sobre esa base, este fork:
-
-### Se quitó todo lo que pedía cuenta
+### 100 % local, sin cuenta ni nube
 
 | Eliminado | Motivo |
 |---|---|
-| Onboarding y modal de bienvenida | Bloqueaba el editor sin Supabase configurado |
-| "Sign in" del dashboard y del editor | No se usa ninguna cuenta |
-| Sección "Shared" y publicación por enlace | Subir videos requería sesión |
-| Ajustes de cuenta y de actualizaciones experimentales | Sin nube ni cuenta, no aportan |
-| Función "Feedback" completa | Enviaba diagnósticos a un servicio externo |
+| Onboarding, sign-in y cuentas | No se requiere sesión ni Supabase |
+| Sección "Shared", publicación por enlace y paywalls/billing | Todo funciona desbloqueado y 100 % en local |
+| Envío remoto de feedback y anuncios externos | Cero telemetría ni tráfico saliente |
+| Videos pesados de onboarding (`~31 MB`) | Instalador más ligero |
 
-### Correcciones pensadas para Windows
+### Funciones exclusivas de Recordly Local
 
-| Arreglo | Qué pasaba antes |
-|---|---|
-| **Grabación bloqueada sin sesión** | Con Supabase sin configurar, pulsar *Grabar* abría el editor y no grababa nada |
-| **HUD click-through** | La barra cubría toda la pantalla y se tragaba los clics de la app grabada |
-| **Arrastre de la barra** | Se detenía a los pocos centímetros y había que volver a agarrarla |
-| **Cursor duplicado** | En el modo de respaldo el cursor salía quemado en el video *y* dibujado por el editor |
-| **Deriva de audio en pausas** | Pausar y reanudar desincronizaba el audio respecto del video |
-| **Grabación muda / desfasada** | El inicio en caliente metía la cuenta atrás dentro del audio |
-| **Nombres con acentos** | Una ruta con `ñ` o acentos rompía la captura (`0x80070003`) |
-| **Overlays en el selector** | "Escritorio completo" aparecía con el nombre de un overlay invisible |
-| **Grabación perdida al crashear** | Si el renderer de la barra moría, la toma se perdía |
-| **Temporales huérfanos** | Archivos `recordly-native-*` se acumulaban en `%TEMP%` |
-| **Selector de ventanas lento** | Se lanzaba PowerShell con `Add-Type` en cada apertura (~500 ms) |
-| **Preview con tironeo** | El audio apilaba decenas de *seeks* por segundo |
-
-### Añadidos
-
-- **Atajos globales** (opcionales): iniciar/detener y pausar sin enfocar la app.
-- **Auto-stop** por minutos y **aviso de poco espacio en disco**.
-- **Gestión de almacenamiento**: cuánto ocupan las grabaciones, abrir la carpeta y borrar lotes antiguos.
-- **Teleprompter** en ventana aparte, con velocidad y tamaño configurables.
+- **Atajos globales** (opcionales): iniciar/detener (`Ctrl+Alt+R`) y pausar/reanudar (`Ctrl+Alt+P`) sin enfocar la app.
+- **FPS de captura configurables** (`30` o `60 fps`) y **proxy 1080p automático** para previsualizar vídeos 4K sin tirones (la exportación siempre usa el original).
+- **Auto-stop** por minutos (sin contar pausas) y **aviso de poco espacio en disco**.
+- **Gestión de almacenamiento**: espacio usado por grabaciones y limpieza segura a la **Papelera de reciclaje** con confirmación.
+- **Teleprompter** integrado en ventana aparte, con velocidad y tamaño configurables.
 - **Atajos de editor configurables**: deshacer, rehacer, inicio/fin y zoom de línea de tiempo.
-- **Tooltips** en todos los botones que solo mostraban un icono.
-- **Nombres claros** en el selector de proporción (YouTube, Reels, cuadrado, retrato…).
-- Instalador más liviano (se quitaron ~19 MB de fondos sin usar).
+- **Fondos optimizados en WebP** (máx. 2560 px) con migración automática desde proyectos antiguos.
 
 ---
 
@@ -59,23 +47,27 @@ El código base es el de `webadderallorg/Recordly`. Sobre esa base, este fork:
 
 ## Instalación
 
-1. Descarga el instalador desde la sección **[Releases](../../releases)**.
-2. Ejecuta `Recordly-Local-2.0.0-windows-x64.exe`.
-3. Windows SmartScreen puede avisar que el archivo no está firmado: *Más información → Ejecutar de todas formas*. Este fork no tiene certificado de firma de código.
+1. Descarga el instalador o el paquete portátil desde **[Releases](../../releases)**:
+   - Instalador: `Recordly-Local-2.0.0-windows-x64.exe`
+   - Portátil (extraer y ejecutar): `Recordly-Local-2.0.0-windows-x64.zip`
+2. Windows SmartScreen puede avisar que el archivo no está firmado: *Más información → Ejecutar de todas formas*. Este fork no tiene certificado de firma de código.
 
 ## Uso rápido
 
 1. Abre **Recordly Local**; la barra de grabación aparece abajo.
-2. **Pick screen** → elige una ventana o el escritorio completo.
-3. **Grabar** (o `Ctrl+Alt+R` si activaste los atajos globales).
-4. **Detener** → se abre el editor: recorta, añade zooms, anotaciones, subtítulos automáticos y exporta.
+2. Elige **pantalla completa**, **ventana** o **área**.
+3. Pulsa **Grabar** (o `Ctrl+Alt+R` si activaste los atajos globales). Durante la grabación puedes marcar zooms en vivo con `Ctrl+Alt+Z`.
+4. Pulsa **Detener** → se abre el editor para recortar, añadir zooms, pixelar zonas, generar subtítulos offline con Parakeet v3 y exportar.
 
 Los videos se guardan en la carpeta de grabaciones que elijas en Ajustes.
 
 ## Compilar desde el código
 
 ```bash
-npm ci
+npm ci --ignore-scripts
+node node_modules/electron/install.js
+node node_modules/esbuild/install.js
+npm run install:ffmpeg
 npm run rebuild:native
 npm run build:platform-native-helpers
 npm run build:win
@@ -83,19 +75,11 @@ npm run build:win
 
 Requiere **Node 24+**, **Visual Studio Build Tools** (MSVC + CMake + Ninja) y Python 3.11.
 
-Notas de Windows:
-
-- Compila los helpers nativos en primer plano; si `postinstall` falla, ejecuta `rebuild:native` y `build:platform-native-helpers` por separado.
-- Para un instalador **con icono y versión propios** hay que tener activado el Modo desarrollador de Windows (electron-builder extrae enlaces simbólicos del paquete de firma). Sin él:
-  `npx electron-builder --win nsis -c.win.signAndEditExecutable=false`
-
 ## Limitaciones conocidas
 
 - **Sin nube ni cuentas**: no hay publicación por enlace ni biblioteca compartida.
 - **Sin firma de código**: SmartScreen avisará la primera vez.
-- **4K**: el editor genera en caché un proxy 1080p para grabaciones >1080p (la exportación siempre usa el original); la primera apertura de un video 4K largo tarda unos segundos mientras se genera el proxy.
-- **Audio**: la normalización de volumen, el antirruido y el *ducking* todavía no están implementados.
-- **Export**: no se puede reanudar si cierras la app a mitad.
+- **Exportación**: no se puede reanudar si cierras la app a mitad.
 
 ## Créditos y licencia
 

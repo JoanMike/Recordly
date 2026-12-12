@@ -94,21 +94,22 @@
 		"tryAgain": "Повторить"
 	},
 	"teleprompter": {
-		"title": "Teleprompter",
-		"backToTop": "Back to top",
-		"slower": "Slower",
-		"faster": "Faster",
-		"smallerText": "Smaller text",
-		"largerText": "Larger text",
-		"startReading": "Start reading",
-		"editScript": "Edit script",
-		"done": "Done",
-		"edit": "Edit",
-		"close": "Close teleprompter",
-		"placeholder": "Paste your script here. Click Done to start reading.",
-		"pause": "Pause",
-		"scroll": "Scroll",
-		"hint": "Space to scroll · Esc to close",
-		"loading": "Loading"
+		"title": "Телесуфлёр",
+		"open": "Открыть телесуфлёр",
+		"backToTop": "В начало",
+		"slower": "Медленнее",
+		"faster": "Быстрее",
+		"smallerText": "Меньше шрифт",
+		"largerText": "Больше шрифт",
+		"startReading": "Начать чтение",
+		"editScript": "Редактировать текст",
+		"done": "Готово",
+		"edit": "Изменить",
+		"close": "Закрыть телесуфлёр",
+		"placeholder": "Вставьте сюда текст. Нажмите «Готово», чтобы начать чтение.",
+		"pause": "Пауза",
+		"scroll": "Прокрутка",
+		"hint": "Пробел — прокрутка · Esc — закрыть",
+		"loading": "Загрузка"
 	}
 }

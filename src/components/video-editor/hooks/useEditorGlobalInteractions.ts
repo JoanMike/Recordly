@@ -48,7 +48,7 @@ export function useEditorGlobalInteractions({
 			}
 			if (event.defaultPrevented || event.isComposing) return;
 			const target = event.target as HTMLElement | null;
-			if (target?.closest?.("[data-recording-library]")) return;
+			if (target?.closest?.("[data-recording-library], [data-inline-crop]")) return;
 			const editable =
 				target instanceof HTMLInputElement ||
 				target instanceof HTMLTextAreaElement ||
@@ -74,18 +74,17 @@ export function useEditorGlobalInteractions({
 				handleRedo();
 				return;
 			}
-			if (matchesShortcut(event, shortcuts.goToStart, isMac)) {
-				event.preventDefault();
-				videoPlaybackRef.current?.seekTimeline(0);
-				return;
-			}
-			if (matchesShortcut(event, shortcuts.goToEnd, isMac)) {
-				event.preventDefault();
-				const playback = videoPlaybackRef.current;
-				if (playback?.video) playback.seekTimeline(playback.video.duration || 0);
-				return;
-			}
 			if (!matchesShortcut(event, shortcuts.playPause, isMac)) return;
+			// Range inputs keep focus after an adjustment and do not use Space.
+			const spaceOnSlider =
+				key === " " && target instanceof HTMLInputElement && target.type === "range";
+			if (editable && !spaceOnSlider) return;
+			if (
+				target?.closest?.(
+					'[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]',
+				)
+			)
+				return;
 			consumePlaybackKey(event);
 			if (event.repeat) return;
 			heldPlaybackKey.current = keyIdentity(event);

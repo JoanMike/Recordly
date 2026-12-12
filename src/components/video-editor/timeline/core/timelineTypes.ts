@@ -12,6 +12,7 @@ export interface TimelineRegionSpan {
 	start: number;
 	end: number;
 	rowId: string;
+	minResizeStartMs?: number;
 }
 
 export interface TimelineRegion {
@@ -28,8 +29,16 @@ export interface TimelineShortcutBindings {
 	addKeyframe: ShortcutBinding;
 	addZoom: ShortcutBinding;
 	splitClip: ShortcutBinding;
+	trimStart: ShortcutBinding;
+	trimEnd: ShortcutBinding;
 	addAnnotation: ShortcutBinding;
 	deleteSelected: ShortcutBinding;
+	duplicateSelected: ShortcutBinding;
+	playPause: ShortcutBinding;
+	goToStart?: ShortcutBinding;
+	goToEnd?: ShortcutBinding;
+	zoomIn?: ShortcutBinding;
+	zoomOut?: ShortcutBinding;
 }
 
 export interface TimelineRenderItem {
