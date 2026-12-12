@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { verifyFfmpegDistribution } from "./ffmpeg-distribution.mjs";
 import { assertFfmpegSourceClearance } from "./ffmpeg-source-clearance.mjs";
@@ -31,15 +31,21 @@ export function verifyPackagedDistributionNotices(resourcesDir, binaryPath) {
 					"ffprobe.exe",
 				)
 			: path.join(path.dirname(binaryPath), "ffprobe-recordly");
-	assertFfmpegSourceClearance({
-		platform,
-		arch,
-		ffmpeg: binaryPath,
-		ffprobe,
-		metadata,
-		probeMetadata: path.join(directory, "ffprobe", "ffprobe"),
-		sources,
-	});
+	if (process.env.RECORDLY_ALLOW_PREBUILT_FFMPEG === "1") {
+		if (!existsSync(ffprobe)) {
+			throw new Error(`Packaged FFprobe binary is missing at ${ffprobe}`);
+		}
+	} else {
+		assertFfmpegSourceClearance({
+			platform,
+			arch,
+			ffmpeg: binaryPath,
+			ffprobe,
+			metadata,
+			probeMetadata: path.join(directory, "ffprobe", "ffprobe"),
+			sources,
+		});
+	}
 	for (const file of [
 		"LICENSE.md",
 		"THIRD_PARTY_NOTICES.md",

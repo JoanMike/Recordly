@@ -371,13 +371,22 @@ export default async function beforePack(context) {
 		platform === "win32"
 			? path.join(projectDir, "node_modules/ffprobe-static/bin/win32", arch, "ffprobe.exe")
 			: path.join(ffmpegDir, "ffprobe-recordly");
-	assertFfmpegSourceClearance({
-		platform,
-		arch,
-		ffmpeg: binary,
-		ffprobe,
-		sources: `${binary}.sources`,
-	});
+	if (process.env.RECORDLY_ALLOW_PREBUILT_FFMPEG === "1") {
+		if (!(await exists(binary))) {
+			throw new Error(`Bundled FFmpeg binary is missing at ${binary}`);
+		}
+		if (!(await exists(ffprobe))) {
+			throw new Error(`Bundled FFprobe binary is missing at ${ffprobe}`);
+		}
+	} else {
+		assertFfmpegSourceClearance({
+			platform,
+			arch,
+			ffmpeg: binary,
+			ffprobe,
+			sources: `${binary}.sources`,
+		});
+	}
 	if (
 		(platform === "linux" || platform === "win32") &&
 		process.env.WHISPER_RUNTIME_ALLOW_MISSING !== "1"

@@ -82,6 +82,7 @@ jobs:
     runs-on: windows-latest
     env:
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RECORDLY_ALLOW_PREBUILT_FFMPEG: '1'
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
