@@ -14,7 +14,7 @@ test("wallpaper tiles add, select and remove custom backgrounds without nested c
 	const originalName = await initialSelection.getAttribute("aria-label");
 	const chooser = page.waitForEvent("filechooser");
 	await add.click();
-	await (await chooser).setFiles("public/wallpapers/wallpaper1.jpg");
+	await (await chooser).setFiles("public/wallpapers/wallpaper1.webp");
 	const custom = page.getByRole("button", { name: "Custom wallpaper 1", exact: true });
 	const remove = page.getByRole("button", { name: "Remove Custom wallpaper 1", exact: true });
 	await expect(custom).toHaveAttribute("aria-pressed", "true");
@@ -37,7 +37,7 @@ test("wallpaper tiles add, select and remove custom backgrounds without nested c
 	// The same file can be added again and removed with the keyboard.
 	const secondChooser = page.waitForEvent("filechooser");
 	await add.click();
-	await (await secondChooser).setFiles("public/wallpapers/wallpaper1.jpg");
+	await (await secondChooser).setFiles("public/wallpapers/wallpaper1.webp");
 	await expect(custom).toHaveAttribute("aria-pressed", "true");
 	await remove.focus();
 	await expect(remove).toHaveCSS("opacity", "1");

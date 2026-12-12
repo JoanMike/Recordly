@@ -17,10 +17,10 @@ describe("wallpapers", () => {
 	});
 
 	it("keeps the curated wallpaper list and default path aligned", () => {
-		expect(DEFAULT_WALLPAPER_PATH).toBe("/wallpapers/tahoe-light.jpg");
-		expect(DEFAULT_WALLPAPER_RELATIVE_PATH).toBe("wallpapers/tahoe-light.jpg");
+		expect(DEFAULT_WALLPAPER_PATH).toBe("/wallpapers/tahoe-light.webp");
+		expect(DEFAULT_WALLPAPER_RELATIVE_PATH).toBe("wallpapers/tahoe-light.webp");
 		expect(BUILT_IN_WALLPAPERS.at(0)?.publicPath).toBe(DEFAULT_WALLPAPER_PATH);
-		expect(BUILT_IN_WALLPAPERS.at(1)?.publicPath).toBe("/wallpapers/tahoe-dark.jpg");
+		expect(BUILT_IN_WALLPAPERS.at(1)?.publicPath).toBe("/wallpapers/tahoe-dark.webp");
 		expect(BUILT_IN_WALLPAPERS).toHaveLength(25);
 	});
 
@@ -30,13 +30,13 @@ describe("wallpapers", () => {
 				listAssetDirectory: vi.fn(async () => ({
 					success: true,
 					files: [
-						"wallpaper1.jpg",
-						"energy-17.jpg",
-						"midnight-8.jpg",
-						"wallpaper4.jpg",
+						"wallpaper1.webp",
+						"energy-17.webp",
+						"midnight-8.webp",
+						"wallpaper4.webp",
 						"wispysky.mp4",
-						"cityscape.jpg",
-						"ipad-17-light.jpg",
+						"cityscape.webp",
+						"ipad-17-light.webp",
 					],
 				})),
 			},
@@ -67,6 +67,21 @@ describe("wallpapers", () => {
 		);
 		await expect(resolveAvailableWallpaperPath("/wallpapers/wallpaper2.jpg")).resolves.toBe(
 			"/wallpapers/wallpaper2.jpg",
+		);
+	});
+
+	it("migrates legacy .jpg bundled wallpaper paths to .webp when available", async () => {
+		vi.stubGlobal("window", {
+			electronAPI: {
+				listAssetDirectory: vi.fn().mockResolvedValue({
+					success: true,
+					files: ["tahoe-light.webp", "midnight-8.webp"],
+				}),
+			},
+		});
+
+		await expect(resolveAvailableWallpaperPath("/wallpapers/midnight-8.jpg")).resolves.toBe(
+			"/wallpapers/midnight-8.webp",
 		);
 	});
 

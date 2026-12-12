@@ -9,30 +9,30 @@ const IMAGE_FILE_PATTERN = /\.(avif|gif|jpe?g|png|svg|webp)$/i;
 const VIDEO_FILE_PATTERN = /\.(avi|m4v|mkv|mov|mp4|webm)$/i;
 
 export const BUILT_IN_WALLPAPERS: BuiltInWallpaper[] = [
-	createWallpaperEntry("tahoe-light.jpg", "Tahoe Light"),
-	createWallpaperEntry("tahoe-dark.jpg", "Tahoe Dark"),
-	createWallpaperEntry("midnight-8.jpg", "Midnight 8"),
-	createWallpaperEntry("ipad-17-dark.jpg", "iPad 17 Dark"),
-	createWallpaperEntry("ipad-17-light.jpg", "iPad 17 Light"),
-	createWallpaperEntry("sequoia-blue.jpg", "Sequoia Blue"),
-	createWallpaperEntry("sequoia-blue-orange.jpg", "Sequoia Blue Orange"),
-	createWallpaperEntry("ventura.jpg", "Ventura"),
-	createWallpaperEntry("sonoma-clouds.jpg", "Sonoma Clouds"),
-	createWallpaperEntry("sonoma-light.jpg", "Sonoma Light"),
-	createWallpaperEntry("sonoma-dark.jpg", "Sonoma Dark"),
-	createWallpaperEntry("glassmorphism-3.jpg", "Glassmorphism 3"),
-	createWallpaperEntry("glassmorphism-4.jpg", "Glassmorphism 4"),
-	createWallpaperEntry("energy-19.jpg", "Energy 19"),
-	createWallpaperEntry("wallpaper3.jpg", "Wallpaper 3"),
-	createWallpaperEntry("wallpaper4.jpg", "Wallpaper 4"),
-	createWallpaperEntry("cityscape.jpg", "Cityscape"),
-	createWallpaperEntry("levels.jpg", "Levels"),
-	createWallpaperEntry("wallpaper10.jpg", "Wallpaper 10"),
-	createWallpaperEntry("ventura-dark.jpg", "Ventura Dark"),
-	createWallpaperEntry("sonoma-evening.jpg", "Sonoma Evening"),
-	createWallpaperEntry("sonoma-horizon.jpg", "Sonoma Horizon"),
-	createWallpaperEntry("iridescent-9.jpg", "Iridescent 9"),
-	createWallpaperEntry("energy-17.jpg", "Energy 17"),
+	createWallpaperEntry("tahoe-light.webp", "Tahoe Light"),
+	createWallpaperEntry("tahoe-dark.webp", "Tahoe Dark"),
+	createWallpaperEntry("midnight-8.webp", "Midnight 8"),
+	createWallpaperEntry("ipad-17-dark.webp", "iPad 17 Dark"),
+	createWallpaperEntry("ipad-17-light.webp", "iPad 17 Light"),
+	createWallpaperEntry("sequoia-blue.webp", "Sequoia Blue"),
+	createWallpaperEntry("sequoia-blue-orange.webp", "Sequoia Blue Orange"),
+	createWallpaperEntry("ventura.webp", "Ventura"),
+	createWallpaperEntry("sonoma-clouds.webp", "Sonoma Clouds"),
+	createWallpaperEntry("sonoma-light.webp", "Sonoma Light"),
+	createWallpaperEntry("sonoma-dark.webp", "Sonoma Dark"),
+	createWallpaperEntry("glassmorphism-3.webp", "Glassmorphism 3"),
+	createWallpaperEntry("glassmorphism-4.webp", "Glassmorphism 4"),
+	createWallpaperEntry("energy-19.webp", "Energy 19"),
+	createWallpaperEntry("wallpaper3.webp", "Wallpaper 3"),
+	createWallpaperEntry("wallpaper4.webp", "Wallpaper 4"),
+	createWallpaperEntry("cityscape.webp", "Cityscape"),
+	createWallpaperEntry("levels.webp", "Levels"),
+	createWallpaperEntry("wallpaper10.webp", "Wallpaper 10"),
+	createWallpaperEntry("ventura-dark.webp", "Ventura Dark"),
+	createWallpaperEntry("sonoma-evening.webp", "Sonoma Evening"),
+	createWallpaperEntry("sonoma-horizon.webp", "Sonoma Horizon"),
+	createWallpaperEntry("iridescent-9.webp", "Iridescent 9"),
+	createWallpaperEntry("energy-17.webp", "Energy 17"),
 	createWallpaperEntry("wispysky.mp4", "Wispy Sky"),
 ];
 
@@ -40,8 +40,8 @@ export const WALLPAPER_PATHS = BUILT_IN_WALLPAPERS.map((wallpaper) => wallpaper.
 export const WALLPAPER_RELATIVE_PATHS = BUILT_IN_WALLPAPERS.map(
 	(wallpaper) => wallpaper.relativePath,
 );
-export const DEFAULT_WALLPAPER_PATH = "/wallpapers/tahoe-light.jpg";
-export const DEFAULT_WALLPAPER_RELATIVE_PATH = "wallpapers/tahoe-light.jpg";
+export const DEFAULT_WALLPAPER_PATH = "/wallpapers/tahoe-light.webp";
+export const DEFAULT_WALLPAPER_RELATIVE_PATH = "wallpapers/tahoe-light.webp";
 
 function safeDecodeFileName(fileName: string) {
 	try {
@@ -77,7 +77,17 @@ export async function resolveAvailableWallpaperPath(wallpaper: string): Promise<
 			return wallpaper;
 		}
 
-		return result.files.includes(bundledFileName) ? wallpaper : DEFAULT_WALLPAPER_PATH;
+		if (result.files.includes(bundledFileName)) {
+			return wallpaper;
+		}
+		// Migrate legacy .jpg/.jpeg bundled wallpaper paths saved in older projects to .webp.
+		if (/\.jpe?g$/i.test(bundledFileName)) {
+			const webpFileName = bundledFileName.replace(/\.jpe?g$/i, ".webp");
+			if (result.files.includes(webpFileName)) {
+				return `/wallpapers/${encodeURIComponent(webpFileName)}`;
+			}
+		}
+		return DEFAULT_WALLPAPER_PATH;
 	} catch {
 		return wallpaper;
 	}
