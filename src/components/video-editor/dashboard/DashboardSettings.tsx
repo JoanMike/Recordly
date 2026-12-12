@@ -370,10 +370,14 @@ export function DashboardSettings({
 
 	return (
 		<section
-			aria-label={t("settings.dashboard.title", "Settings")}
+			aria-label={t("settings.dashboard.label", "Dashboard settings")}
 			className="dashboard-settings"
 		>
+			<h1 className="dashboard-settings-title">
+				{t("settings.dashboard.title", "Settings")}
+			</h1>
 			<SettingsSections
+				variant="tabs"
 				initialCategory={resolvedInitialCategory}
 				categories={[
 					"general",

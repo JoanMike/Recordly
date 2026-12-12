@@ -250,9 +250,10 @@ export function createTeleprompterWindow(): BrowserWindow {
 		show: false,
 		backgroundColor: "#00000000",
 		webPreferences: {
-			preload: path.join(electronWindowsDir, "preload.mjs"),
+			preload: path.join(electronWindowsDir, "preload.js"),
 			nodeIntegration: false,
 			contextIsolation: true,
+			webSecurity: true,
 		},
 	});
 	win.setAlwaysOnTop(true, "screen-saver");
@@ -269,7 +270,9 @@ export function createTeleprompterWindow(): BrowserWindow {
 	win.webContents.on("did-finish-load", () => {
 		if (!win.isDestroyed()) {
 			applyTeleprompterProtection();
-			win.showInactive();
+			win.show();
+			win.focus();
+			applyTeleprompterProtection();
 		}
 	});
 	win.on("closed", () => {
@@ -280,9 +283,7 @@ export function createTeleprompterWindow(): BrowserWindow {
 	if (VITE_DEV_SERVER_URL) {
 		win.loadURL(`${VITE_DEV_SERVER_URL}?windowType=teleprompter`);
 	} else {
-		win.loadFile(path.join(RENDERER_DIST, "index.html"), {
-			query: { windowType: "teleprompter" },
-		});
+		loadPackagedRendererWindow(win, { windowType: "teleprompter" });
 	}
 	return win;
 }
@@ -631,6 +632,14 @@ ipcMain.on("hud-overlay-set-webcam-preview-visible", (_event, visible: boolean) 
 	if (hudOverlayRecordingActive) {
 		applyHudOverlayBounds();
 	}
+});
+
+ipcMain.on("teleprompter-open", () => {
+	createTeleprompterWindow();
+});
+
+ipcMain.on("teleprompter-close", () => {
+	closeTeleprompterWindow();
 });
 
 ipcMain.on(
